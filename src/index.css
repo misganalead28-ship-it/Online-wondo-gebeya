@@ -1,0 +1,233 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Noto Sans Ethiopic", "Nyala", sans-serif;
+  --color-birr-paper: #E4F2F6;
+  --color-birr-sage: #1E7A88;
+  --color-birr-forest: #0D5560;
+  --color-birr-ink: #072930;
+  --color-birr-gold: #C89D3C;
+  --color-birr-goldBright: #E5B94C;
+  --color-birr-crimson: #A83232;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* =====================================================================
+   BLUE GLASS & SECURITY ROSETTE BACKGROUND
+   ===================================================================== */
+body {
+  background-color: #DCEEF4;
+  color: #072930;
+  font-family: "Noto Sans Ethiopic", "Nyala", sans-serif;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  background-image:
+    radial-gradient(circle at 12% 14%, rgba(14, 116, 144, 0.24) 0%, transparent 46%),
+    radial-gradient(circle at 88% 28%, rgba(56, 189, 248, 0.22) 0%, transparent 44%),
+    radial-gradient(circle at 22% 84%, rgba(13, 78, 82, 0.22) 0%, transparent 48%),
+    radial-gradient(circle at 82% 88%, rgba(229, 185, 76, 0.14) 0%, transparent 42%),
+    url("data:image/svg+xml,%3Csvg width='160' height='160' viewBox='0 0 160 160' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%230D5560' stroke-opacity='0.11' stroke-width='0.85'%3E%3Ccircle cx='80' cy='80' r='68'/%3E%3Ccircle cx='80' cy='80' r='56' stroke-dasharray='4 3'/%3E%3Ccircle cx='80' cy='80' r='42'/%3E%3Ccircle cx='80' cy='80' r='26' stroke='%23C89D3C' stroke-opacity='0.22'/%3E%3Cellipse cx='80' cy='80' rx='72' ry='28' transform='rotate(0 80 80)'/%3E%3Cellipse cx='80' cy='80' rx='72' ry='28' transform='rotate(30 80 80)'/%3E%3Cellipse cx='80' cy='80' rx='72' ry='28' transform='rotate(60 80 80)'/%3E%3Cellipse cx='80' cy='80' rx='72' ry='28' transform='rotate(90 80 80)'/%3E%3Cellipse cx='80' cy='80' rx='72' ry='28' transform='rotate(120 80 80)'/%3E%3Cellipse cx='80' cy='80' rx='72' ry='28' transform='rotate(150 80 80)'/%3E%3Cpath d='M0 80 Q 40 60, 80 80 T 160 80' stroke='%23C89D3C' stroke-opacity='0.16'/%3E%3Cpath d='M0 80 Q 40 100, 80 80 T 160 80' stroke='%23C89D3C' stroke-opacity='0.16'/%3E%3Cpath d='M80 0 Q 60 40, 80 80 T 80 160' stroke='%230D5560' stroke-opacity='0.11'/%3E%3Cpath d='M80 0 Q 100 40, 80 80 T 80 160' stroke='%230D5560' stroke-opacity='0.11'/%3E%3C/g%3E%3C/svg%3E");
+  background-attachment: fixed;
+  background-size: auto, auto, auto, auto, 160px 160px;
+}
+
+/* =====================================================================
+   FROSTED BLUE GLASSMORPHISM SURFACES
+   ===================================================================== */
+.glass-panel {
+  background: linear-gradient(155deg, rgba(235, 249, 253, 0.72), rgba(208, 236, 244, 0.56));
+  backdrop-filter: blur(20px) saturate(145%);
+  -webkit-backdrop-filter: blur(20px) saturate(145%);
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  box-shadow:
+    0 10px 30px -8px rgba(7, 41, 48, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    inset 0 -1px 0 rgba(14, 116, 144, 0.12);
+}
+
+.glass-card {
+  background: linear-gradient(155deg, rgba(238, 250, 254, 0.7), rgba(207, 236, 244, 0.52));
+  backdrop-filter: blur(18px) saturate(145%);
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
+  border: 1px solid rgba(255, 255, 255, 0.68);
+  box-shadow:
+    0 10px 26px -8px rgba(7, 41, 48, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease, border-color 0.2s ease;
+}
+
+.glass-card:hover {
+  background: linear-gradient(155deg, rgba(244, 252, 255, 0.82), rgba(216, 240, 247, 0.64));
+  border-color: rgba(125, 211, 224, 0.75);
+  box-shadow:
+    0 14px 32px -8px rgba(7, 41, 48, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.96);
+}
+
+.glass-pill-inactive {
+  background: rgba(232, 247, 252, 0.62);
+  backdrop-filter: blur(12px) saturate(140%);
+  -webkit-backdrop-filter: blur(12px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+}
+
+.glass-input {
+  background: rgba(242, 251, 254, 0.76);
+  backdrop-filter: blur(14px) saturate(135%);
+  -webkit-backdrop-filter: blur(14px) saturate(135%);
+  border: 1px solid rgba(13, 85, 96, 0.22);
+  box-shadow: inset 0 1px 3px rgba(7, 41, 48, 0.05), 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+
+.glass-dark-ink {
+  background: linear-gradient(140deg, rgba(7, 44, 54, 0.88), rgba(14, 86, 98, 0.82));
+  backdrop-filter: blur(22px) saturate(150%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  border: 1px solid rgba(165, 232, 242, 0.34);
+  box-shadow:
+    0 14px 32px -8px rgba(6, 36, 44, 0.34),
+    inset 0 1px 0 rgba(224, 247, 252, 0.28);
+}
+
+.birr-security-ribbon {
+  height: 5px;
+  background: linear-gradient(
+    90deg,
+    #083B44 0%,
+    #147D8C 32%,
+    #C89D3C 52%,
+    #E5B94C 70%,
+    #0E5866 100%
+  );
+}
+
+.fade-in {
+  animation: fadeIn 0.24s ease-out forwards;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Crop only the AW bag+cart emblem (350x350 @ +350,+320 from 1024x1024) */
+.aw-logo-mark-img {
+  position: absolute;
+  max-width: none;
+  width: 292.57%;
+  height: 292.57%;
+  left: -100%;
+  top: -91.43%;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Luxury Blue Glass & Champagne Gold Design System */
+.luxury-header {
+  background:
+    radial-gradient(ellipse 90% 100% at 14% 0%, rgba(56, 189, 248, 0.2) 0%, transparent 58%),
+    radial-gradient(ellipse 68% 82% at 88% 10%, rgba(229, 185, 76, 0.14) 0%, transparent 54%),
+    linear-gradient(145deg, rgba(6, 38, 48, 0.88) 0%, rgba(13, 82, 92, 0.82) 52%, rgba(7, 41, 50, 0.9) 100%);
+  backdrop-filter: blur(24px) saturate(155%);
+  -webkit-backdrop-filter: blur(24px) saturate(155%);
+  border: 1px solid rgba(165, 232, 242, 0.34);
+  box-shadow:
+    0 16px 38px -12px rgba(6, 36, 44, 0.44),
+    inset 0 1px 0 rgba(224, 247, 252, 0.32),
+    inset 0 -1px 0 rgba(229, 185, 76, 0.2);
+}
+
+.luxury-gold-tab {
+  background: linear-gradient(135deg, #F3D680 0%, #D1A23C 100%);
+  color: #072930;
+  box-shadow: 0 2px 12px -2px rgba(209, 162, 60, 0.46), inset 0 1px 0 rgba(255, 252, 238, 0.72);
+}
+
+.luxury-card {
+  background: linear-gradient(160deg, rgba(238, 250, 254, 0.76) 0%, rgba(209, 237, 245, 0.58) 100%);
+  backdrop-filter: blur(18px) saturate(145%);
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
+  border: 1px solid rgba(255, 255, 255, 0.74);
+  box-shadow:
+    0 8px 24px -8px rgba(7, 41, 48, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    0 1px 2px rgba(7, 41, 48, 0.05);
+  transition:
+    transform 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 0.22s ease,
+    background 0.22s ease;
+}
+
+.luxury-card:hover {
+  transform: translateY(-2px);
+  background: linear-gradient(160deg, rgba(244, 252, 255, 0.86) 0%, rgba(217, 242, 249, 0.68) 100%);
+  border-color: rgba(125, 211, 224, 0.82);
+  box-shadow:
+    0 16px 32px -10px rgba(7, 41, 48, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 2px 8px rgba(14, 116, 144, 0.14);
+}
+
+.luxury-card:active {
+  transform: scale(0.985);
+}
+
+.luxury-emblem-canvas {
+  background: linear-gradient(148deg, #0E585D 0%, #0D4E52 50%, #082F34 100%);
+}
+
+.luxury-emblem-glow {
+  background:
+    radial-gradient(circle at 50% 44%, rgba(243, 214, 128, 0.22) 0%, rgba(18, 122, 128, 0.14) 38%, transparent 70%),
+    radial-gradient(circle at 18% 14%, rgba(255, 248, 220, 0.14) 0%, transparent 45%),
+    radial-gradient(circle at 86% 92%, rgba(5, 24, 27, 0.5) 0%, transparent 55%);
+}
+
+.luxury-emblem-guilloche {
+  background-image: url("data:image/svg+xml,%3Csvg width='180' height='180' viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23F3D680' stroke-opacity='0.14' stroke-width='0.9'%3E%3Ccircle cx='90' cy='90' r='74'/%3E%3Ccircle cx='90' cy='90' r='56' stroke-dasharray='3 4'/%3E%3Ccircle cx='90' cy='90' r='38'/%3E%3Cellipse cx='90' cy='90' rx='76' ry='26' transform='rotate(0 90 90)'/%3E%3Cellipse cx='90' cy='90' rx='76' ry='26' transform='rotate(45 90 90)'/%3E%3Cellipse cx='90' cy='90' rx='76' ry='26' transform='rotate(90 90 90)'/%3E%3Cellipse cx='90' cy='90' rx='76' ry='26' transform='rotate(135 90 90)'/%3E%3C/g%3E%3C/svg%3E");
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: 122%;
+}
+
+.luxury-bottom-nav {
+  background: linear-gradient(155deg, rgba(232, 248, 252, 0.76), rgba(202, 234, 244, 0.62));
+  backdrop-filter: blur(22px) saturate(155%);
+  -webkit-backdrop-filter: blur(22px) saturate(155%);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  box-shadow:
+    0 12px 32px -8px rgba(7, 41, 48, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.94);
+}
+
+.luxury-hairline {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(165, 232, 242, 0.55) 28%,
+    rgba(243, 214, 128, 0.65) 50%,
+    rgba(165, 232, 242, 0.55) 72%,
+    transparent 100%
+  );
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .luxury-card,
+  .fade-in {
+    transition: none;
+    animation: none;
+  }
+}

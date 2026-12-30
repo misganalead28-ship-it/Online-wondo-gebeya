@@ -1,0 +1,2153 @@
+import { FormEvent, KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ListingCard } from './components/ListingCard';
+import { ListingMedia } from './components/ListingMedia';
+import { OfflineIndicator } from './components/OfflineIndicator';
+import { PromoCarousel } from './components/PromoCarousel';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import {
+  CATEGORIES,
+  CATEGORY_EMOJIS,
+  ITEM_CATEGORIES,
+  formatBirr,
+} from './data';
+import { authFetch, optionalAuthFetch } from './lib/firebase';
+import type {
+  AgentSubTab,
+  BottomTab,
+  BuyerWish,
+  Category,
+  ItemCategory,
+  Listing,
+  Order,
+  Role,
+  ToastState,
+} from './types';
+
+export default function App() {
+  const [listings, setListings] = useState<Listing[]>([]);
+  const [listingsLoading, setListingsLoading] = useState(true);
+  const [listingsError, setListingsError] = useState(false);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [buyerWishes, setBuyerWishes] = useState<BuyerWish[]>([]);
+
+  // Agent queue loaded from Cloud SQL only when unlocked with verified passcode
+  const [agentOrders, setAgentOrders] = useState<Order[]>([]);
+  const [agentWishes, setAgentWishes] = useState<BuyerWish[]>([]);
+
+  const [currentRole, setCurrentRole] = useState<Role>('buyer');
+  const [currentBottomTab, setCurrentBottomTab] = useState<BottomTab>('market');
+  const [currentCategory, setCurrentCategory] = useState<Category>('ሁሉም');
+  const [currentAgentSubTab, setCurrentAgentSubTab] = useState<AgentSubTab>('deals');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Modal 0: Item Detail Drawer
+  const [activeDetailItem, setActiveDetailItem] = useState<Listing | null>(null);
+  const [askAgentOpen, setAskAgentOpen] = useState(false);
+  const [agentQuickQuestion, setAgentQuickQuestion] = useState('');
+  const quickQuestionInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Modal 1: Direct Buy Request Modal
+  const [selectedItemForOrder, setSelectedItemForOrder] = useState<Listing | null>(null);
+  const [buyerName, setBuyerName] = useState('');
+  const [buyerPhone, setBuyerPhone] = useState('');
+  const [buyerNote, setBuyerNote] = useState('');
+
+  // Modal 2: Clean Buyer Wishlist Modal ("ፍላጎት ማስቀመጫ")
+  const [wishlistModalOpen, setWishlistModalOpen] = useState(false);
+  const [wishCategory, setWishCategory] = useState<ItemCategory>('ቤት');
+  const [wishDescription, setWishDescription] = useState('');
+  const [wishBudget, setWishBudget] = useState('');
+  const [wishNote, setWishNote] = useState('');
+
+  // Seller form state
+  const [itemCategory, setItemCategory] = useState<ItemCategory>('ቤት');
+  const [itemPrice, setItemPrice] = useState('');
+  const [itemTitle, setItemTitle] = useState('');
+  const [itemLocation, setItemLocation] = useState<string>('');
+  const [sellerPhone, setSellerPhone] = useState('');
+  const [itemDesc, setItemDesc] = useState('');
+
+  // Toast notification state
+  const [toast, setToast] = useState<ToastState>({
+    visible: false,
+    message: 'መልዕክት',
+    isGold: false,
+  });
+  const toastTimerRef = useRef<number | null>(null);
+
+  // Agent-only access state (locked by default; verified server-side against Cloud SQL)
+  const [agentConfigured, setAgentConfigured] = useState<boolean>(false);
+  const [agentLabel, setAgentLabel] = useState<string | null>(null);
+  const [agentSessionCode, setAgentSessionCode] = useState<string>('');
+  const [isAgentUnlocked, setIsAgentUnlocked] = useState(false);
+  const [agentModalOpen, setAgentModalOpen] = useState(false);
+  const [agentInputLabel, setAgentInputLabel] = useState('AW-04');
+  const [agentInputCode, setAgentInputCode] = useState('');
+  const [agentInputConfirmCode, setAgentInputConfirmCode] = useState('');
+  const [agentAuthError, setAgentAuthError] = useState('');
+  const [isAgentSubmitting, setIsAgentSubmitting] = useState(false);
+  const [showAgentCode, setShowAgentCode] = useState(false);
+
+  const loadListings = useCallback(async () => {
+    setListingsLoading(true);
+    setListingsError(false);
+    try {
+      const res = await optionalAuthFetch('/api/listings');
+      if (!res.ok) throw new Error('Failed to load listings');
+      const data = (await res.json()) as { listings: Listing[] };
+      setListings(Array.isArray(data.listings) ? data.listings : []);
+    } catch (error) {
+      console.error('Error loading listings:', error);
+      setListingsError(true);
+    } finally {
+      setListingsLoading(false);
+    }
+  }, []);
+
+  const loadUserData = useCallback(async () => {
+    try {
+      const [ordersRes, wishesRes, agentStatusRes] = await Promise.all([
+        authFetch('/api/orders'),
+        authFetch('/api/wishes'),
+        authFetch('/api/agent/status'),
+      ]);
+      if (ordersRes.ok) {
+        const data = (await ordersRes.json()) as { orders: Order[] };
+        setOrders(Array.isArray(data.orders) ? data.orders : []);
+      }
+      if (wishesRes.ok) {
+        const data = (await wishesRes.json()) as { wishes: BuyerWish[] };
+        setBuyerWishes(Array.isArray(data.wishes) ? data.wishes : []);
+      }
+      if (agentStatusRes.ok) {
+        const data = (await agentStatusRes.json()) as { configured: boolean; label: string | null };
+        setAgentConfigured(Boolean(data.configured));
+        setAgentLabel(data.label ?? null);
+      }
+    } catch (error) {
+      console.error('Error loading user records:', error);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadListings();
+    void loadUserData();
+  }, [loadListings, loadUserData]);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (askAgentOpen) {
+      quickQuestionInputRef.current?.focus();
+    }
+  }, [askAgentOpen]);
+
+  useEffect(() => {
+    if (searchOpen) {
+      searchInputRef.current?.focus();
+    }
+  }, [searchOpen]);
+
+  function showToast(message: string, isGold = false) {
+    setToast({ visible: true, message, isGold });
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast((prev) => ({ ...prev, visible: false }));
+    }, 3200);
+  }
+
+  const filteredListings = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    return listings.filter((item) => {
+      const matchesCat = currentCategory === 'ሁሉም' || item.category === currentCategory;
+      const matchesSearch =
+        item.title.toLowerCase().includes(query) ||
+        item.location.toLowerCase().includes(query) ||
+        item.description.toLowerCase().includes(query);
+      return matchesCat && matchesSearch;
+    });
+  }, [listings, currentCategory, searchQuery]);
+
+  const userListings = useMemo(
+    () => listings.filter((item) => item.isUserPosted),
+    [listings],
+  );
+
+  const totalBadgeCount = orders.length + buyerWishes.length;
+
+  const totalCommission = useMemo(() => {
+    const dealsCommission = agentOrders
+      .filter((o) => o.status === 'verified')
+      .reduce((sum, o) => sum + o.commission, 0);
+    const wishesCommission = agentWishes
+      .filter((w) => w.status === 'matched')
+      .reduce((sum, w) => sum + Math.round(w.budget * 0.02), 0);
+    return dealsCommission + wishesCommission;
+  }, [agentOrders, agentWishes]);
+
+  const pendingTotal = useMemo(
+    () =>
+      agentOrders.filter((o) => o.status === 'pending').length +
+      agentWishes.filter((w) => w.status === 'pending').length,
+    [agentOrders, agentWishes],
+  );
+
+  // Item Detail Modal handlers
+  function openDetailModal(item: Listing) {
+    setActiveDetailItem(item);
+    setAskAgentOpen(false);
+    setAgentQuickQuestion('');
+  }
+
+  function closeDetailModal() {
+    setActiveDetailItem(null);
+    setAskAgentOpen(false);
+    setAgentQuickQuestion('');
+  }
+
+  function handleCardKeyDown(e: KeyboardEvent<HTMLElement>, item: Listing) {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      openDetailModal(item);
+    }
+  }
+
+  async function submitQuickAgentQuestion() {
+    if (!activeDetailItem) return;
+    const question = agentQuickQuestion.trim();
+    if (!question) {
+      showToast('እባክዎ መጀመሪያ ጥያቄዎን ይጻፉ!');
+      return;
+    }
+
+    const phone = buyerPhone.trim() || 'በስልክ ያግኙኝ';
+    try {
+      const res = await authFetch('/api/orders', {
+        method: 'POST',
+        body: JSON.stringify({
+          itemId: activeDetailItem.id,
+          kind: 'inquiry',
+          buyerName: buyerName.trim() || 'ገዢ',
+          buyerPhone: phone,
+          note: `ጥያቄ ለደላላ፦ ${question}`,
+        }),
+      });
+      if (!res.ok) throw new Error('Request failed');
+      const data = (await res.json()) as { order: Order };
+      setOrders((prev) => [data.order, ...prev]);
+      closeDetailModal();
+      showToast('ጥያቄዎ ለተረጋገጠ ደላላ ተልኳል!', true);
+    } catch {
+      showToast('ጥያቄዎን መላክ አልተቻለም። እባክዎ እንደገና ይሞክሩ።');
+    }
+  }
+
+  // Direct Buy Order Modal handlers
+  function openOrderModal(item: Listing) {
+    setSelectedItemForOrder(item);
+  }
+
+  function closeOrderModal() {
+    setSelectedItemForOrder(null);
+  }
+
+  async function submitBuyerOrder(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!selectedItemForOrder) return;
+
+    const cleanName = buyerName.trim() || 'ገዢ';
+    const cleanPhone = buyerPhone.trim();
+    const cleanNote = buyerNote.trim() || 'በአካል ለማየት እና ለመደራደር ዝግጁ ነኝ';
+
+    try {
+      const res = await authFetch('/api/orders', {
+        method: 'POST',
+        body: JSON.stringify({
+          itemId: selectedItemForOrder.id,
+          kind: 'order',
+          buyerName: cleanName,
+          buyerPhone: cleanPhone,
+          note: cleanNote,
+        }),
+      });
+      if (!res.ok) throw new Error('Order failed');
+      const data = (await res.json()) as { order: Order };
+      setOrders((prev) => [data.order, ...prev]);
+      setSelectedItemForOrder(null);
+      setBuyerNote('');
+      showToast('የግዢ ጥያቄዎ ለደላላው ተልኳል!');
+      setCurrentBottomTab('orders');
+    } catch {
+      showToast('የግዢ ጥያቄዎን መላክ አልተቻለም። እባክዎ እንደገና ይሞክሩ።');
+    }
+  }
+
+  // Clean Wishlist Modal handlers
+  function openWishlistModal(prefillText = '') {
+    setWishDescription(prefillText);
+    if (currentCategory !== 'ሁሉም') {
+      setWishCategory(currentCategory);
+    }
+    setWishlistModalOpen(true);
+  }
+
+  function closeWishlistModal() {
+    setWishlistModalOpen(false);
+  }
+
+  async function submitBuyerWish(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const parsedBudget = parseInt(wishBudget, 10);
+    if (!wishDescription.trim() || Number.isNaN(parsedBudget) || parsedBudget < 1) return;
+
+    try {
+      const res = await authFetch('/api/wishes', {
+        method: 'POST',
+        body: JSON.stringify({
+          category: wishCategory,
+          description: wishDescription.trim(),
+          budget: parsedBudget,
+          note: wishNote.trim(),
+          buyerName: buyerName.trim() || 'ገዢ',
+          buyerPhone: buyerPhone.trim() || 'በስልክ ያግኙኝ',
+        }),
+      });
+      if (!res.ok) throw new Error('Wish failed');
+      const data = (await res.json()) as { wish: BuyerWish };
+      setBuyerWishes((prev) => [data.wish, ...prev]);
+      setWishlistModalOpen(false);
+      setWishDescription('');
+      setWishBudget('');
+      setWishNote('');
+      showToast('ፍላጎትዎ ተመዝግቧል! ደላሎች አፈላልገው ያሳውቁዎታል።', true);
+      setCurrentBottomTab('orders');
+    } catch {
+      showToast('ፍላጎትዎን ማስቀመጥ አልተቻለም። እባክዎ እንደገና ይሞክሩ።');
+    }
+  }
+
+  // Seller handler
+  async function handlePostItem(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const parsedPrice = parseInt(itemPrice, 10);
+    if (!itemTitle.trim() || Number.isNaN(parsedPrice) || parsedPrice < 1) return;
+
+    try {
+      const res = await authFetch('/api/listings', {
+        method: 'POST',
+        body: JSON.stringify({
+          category: itemCategory,
+          price: parsedPrice,
+          title: itemTitle.trim(),
+          location: itemLocation.trim(),
+          sellerPhone: sellerPhone.trim(),
+          description: itemDesc.trim(),
+        }),
+      });
+      if (!res.ok) throw new Error('Listing failed');
+      const data = (await res.json()) as { listing: Listing };
+      setListings((prev) => [data.listing, ...prev]);
+      setItemCategory('ቤት');
+      setItemPrice('');
+      setItemTitle('');
+      setItemLocation('');
+      setSellerPhone('');
+      setItemDesc('');
+      showToast('ዕቃዎ በተሳካ ሁኔታ ገበያ ላይ ወጥቷል!');
+    } catch {
+      showToast('ዕቃዎን መለጠፍ አልተቻለም። እባክዎ እንደገና ይሞክሩ።');
+    }
+  }
+
+  async function loadAgentQueue(passcode: string) {
+    try {
+      const res = await authFetch('/api/agent/queue', {
+        headers: { 'x-agent-code': passcode },
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        orders: Order[];
+        wishes: BuyerWish[];
+        label: string;
+      };
+      setAgentOrders(Array.isArray(data.orders) ? data.orders : []);
+      setAgentWishes(Array.isArray(data.wishes) ? data.wishes : []);
+      if (data.label) setAgentLabel(data.label);
+    } catch (error) {
+      console.error('Error loading agent queue:', error);
+    }
+  }
+
+  // Agent handlers
+  async function approveDealByAgent(orderId: string) {
+    if (!agentSessionCode) return;
+    try {
+      const res = await authFetch(`/api/agent/orders/${encodeURIComponent(orderId)}/verify`, {
+        method: 'PATCH',
+        headers: { 'x-agent-code': agentSessionCode },
+      });
+      if (!res.ok) throw new Error('Verify failed');
+      const data = (await res.json()) as { order: Order };
+      setAgentOrders((prev) =>
+        prev.map((order) => (order.orderId === orderId ? data.order : order)),
+      );
+      setOrders((prev) =>
+        prev.map((order) => (order.orderId === orderId ? data.order : order)),
+      );
+      showToast(`ትዕዛዝ #${orderId} ተረጋግጧል! ኮሚሽንዎ ተመዝግቧል።`, true);
+    } catch {
+      showToast('ትዕዛዙን ማረጋገጥ አልተቻለም።');
+    }
+  }
+
+  async function matchWishByAgent(wishId: string) {
+    if (!agentSessionCode) return;
+    try {
+      const res = await authFetch(`/api/agent/wishes/${encodeURIComponent(wishId)}/match`, {
+        method: 'PATCH',
+        headers: { 'x-agent-code': agentSessionCode },
+        body: JSON.stringify({}),
+      });
+      if (!res.ok) throw new Error('Match failed');
+      const data = (await res.json()) as { wish: BuyerWish };
+      setAgentWishes((prev) =>
+        prev.map((wish) => (wish.wishId === wishId ? data.wish : wish)),
+      );
+      setBuyerWishes((prev) =>
+        prev.map((wish) => (wish.wishId === wishId ? data.wish : wish)),
+      );
+      showToast(`ለፍላጎት #${wishId} ምላሽ ተልኳል! ገዢው እንዲያውቀው ተደርጓል።`, true);
+    } catch {
+      showToast('ምላሽ መላክ አልተቻለም።');
+    }
+  }
+
+  function openAgentAccessModal() {
+    setAgentAuthError('');
+    setAgentInputCode('');
+    setAgentInputConfirmCode('');
+    setShowAgentCode(false);
+    if (agentLabel) {
+      setAgentInputLabel(agentLabel);
+    }
+    setAgentModalOpen(true);
+    void authFetch('/api/agent/status')
+      .then(async (res) => {
+        if (!res.ok) return;
+        const data = (await res.json()) as { configured: boolean; label: string | null };
+        setAgentConfigured(Boolean(data.configured));
+        setAgentLabel(data.label ?? null);
+        if (data.label) {
+          setAgentInputLabel(data.label);
+        }
+      })
+      .catch(() => {
+        // Keep current modal state if status refresh fails offline
+      });
+  }
+
+  function closeAgentAccessModal() {
+    setAgentModalOpen(false);
+    setAgentAuthError('');
+    setAgentInputCode('');
+    setAgentInputConfirmCode('');
+    setShowAgentCode(false);
+  }
+
+  function lockAgentPortal() {
+    setIsAgentUnlocked(false);
+    setAgentSessionCode('');
+    setAgentOrders([]);
+    setAgentWishes([]);
+    setCurrentRole('buyer');
+    showToast('የደላላ ክፍል ተዘግቷል');
+  }
+
+  async function handleAgentAuthSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setAgentAuthError('');
+
+    const trimmedCode = agentInputCode.trim();
+    if (trimmedCode.length < 4) {
+      setAgentAuthError('የሚስጥር ኮዱ ቢያንስ 4 ቁጥር ወይም ፊደል መሆን አለበት።');
+      return;
+    }
+
+    setIsAgentSubmitting(true);
+    try {
+      if (!agentConfigured) {
+        if (trimmedCode !== agentInputConfirmCode.trim()) {
+          setAgentAuthError('ሁለቱ የሚስጥር ኮዶች አይመሳሰሉም።');
+          return;
+        }
+        const cleanLabel = agentInputLabel.trim().replace(/^#/, '') || 'AW-04';
+        const res = await authFetch('/api/agent/setup', {
+          method: 'POST',
+          body: JSON.stringify({ label: cleanLabel, code: trimmedCode }),
+        });
+        if (res.status === 409) {
+          const errData = (await res.json().catch(() => ({}))) as { label?: string };
+          setAgentConfigured(true);
+          if (errData.label) {
+            setAgentLabel(errData.label);
+          }
+          setAgentInputConfirmCode('');
+          setAgentAuthError('የደላላ መለያ ከዚህ በፊት ተፈጥሯል። እባክዎ የሚስጥር ኮድዎን ያስገቡና ይግቡ።');
+          return;
+        }
+        if (res.status === 400) {
+          setAgentAuthError('የሚስጥር ኮዱ ቢያንስ 4 ቁጥር ወይም ፊደል መሆን አለበት።');
+          return;
+        }
+        if (res.status === 401) {
+          setAgentAuthError('የመሳሪያዎ መለያ አልተላከም። እባክዎ ገጹን አድሰው (Refresh) እንደገና ይሞክሩ።');
+          return;
+        }
+        if (!res.ok) {
+          setAgentAuthError('የደላላ መለያውን አገልጋዩ ላይ ማስቀመጥ አልተቻለም። እባክዎ ትንሽ ቆይተው እንደገና ይሞክሩ።');
+          return;
+        }
+        const data = (await res.json()) as { label: string };
+        setAgentConfigured(true);
+        setAgentLabel(data.label);
+        setAgentSessionCode(trimmedCode);
+        setIsAgentUnlocked(true);
+        setCurrentRole('agent');
+        closeAgentAccessModal();
+        await loadAgentQueue(trimmedCode);
+        showToast('የደላላ ኮድዎ ተቀምጧል! ወደ ደላላ ክፍል ገብተዋል።', true);
+      } else {
+        const res = await authFetch('/api/agent/verify', {
+          method: 'POST',
+          body: JSON.stringify({ code: trimmedCode }),
+        });
+        if (res.status === 404) {
+          setAgentConfigured(false);
+          setAgentAuthError('በዚህ መሳሪያ ላይ የደላላ መለያ አልተገኘም። እባክዎ አዲስ ይፍጠሩ።');
+          return;
+        }
+        if (res.status === 403) {
+          setAgentAuthError('ያስገቡት የሚስጥር ኮድ ትክክል አይደለም።');
+          return;
+        }
+        if (!res.ok) {
+          setAgentAuthError('መግባት አልተቻለም። እባክዎ እንደገና ይሞክሩ።');
+          return;
+        }
+        const data = (await res.json()) as { label: string };
+        setAgentLabel(data.label);
+        setAgentSessionCode(trimmedCode);
+        setIsAgentUnlocked(true);
+        setCurrentRole('agent');
+        closeAgentAccessModal();
+        await loadAgentQueue(trimmedCode);
+        showToast('ወደ ደላላ ክፍል በተሳካ ሁኔታ ገብተዋል!', true);
+      }
+    } catch {
+      setAgentAuthError('የኢንተርኔት ወይም የአገልጋይ ግንኙነት ተቋርጧል። እባክዎ እንደገና ይሞክሩ።');
+    } finally {
+      setIsAgentSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="font-sans antialiased min-h-dvh">
+      {/* Responsive Luxury App Container (thumb-friendly on mobile, full boutique grid on desktop) */}
+      <div className="w-full max-w-lg sm:max-w-3xl lg:max-w-5xl mx-auto flex flex-col relative">
+        {/* LUXURY DEEP-EMERALD & CHAMPAGNE GOLD HEADER */}
+        <header className="sticky top-0 z-30 luxury-header rounded-b-[26px] px-3.5 sm:px-6 pt-3 pb-2.5 mx-1.5 sm:mx-4 mt-1.5 sm:mt-3">
+          <div className="flex items-center justify-between gap-2 sm:gap-3">
+            {/* Brand Lockup */}
+            <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+              <div className="relative w-9 h-9 sm:w-11 sm:h-11 rounded-xl bg-[#F6F2E6] ring-1 ring-[#E5B94C]/55 shadow-[0_4px_14px_rgba(0,0,0,0.28)] overflow-hidden shrink-0">
+                <img
+                  src="/assets/aistudio/Gemini_Generated_Image_51d8d5e916fff7a5_1f7d18f7.jpeg"
+                  alt="አለታ ወንዶ ኦንላይን ማርኬት ሎጎ"
+                  className="aw-logo-mark-img"
+                />
+              </div>
+              <div className="min-w-0">
+                <h1 className="text-[14px] sm:text-[18px] font-extrabold text-[#FAF6EC] tracking-tight leading-tight truncate">
+                  አለታ ወንዶ ኦንላይን ማርኬት
+                </h1>
+                <p className="text-[10px] sm:text-[11.5px] text-[#F3D680]/92 font-semibold tracking-[0.03em] truncate mt-0.5 leading-none">
+                  Aleta Wondo Online Market
+                </p>
+              </div>
+            </div>
+
+            {/* Header Utility Actions (Install, Agent Lock) */}
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <PWAInstallButton />
+              <button
+                type="button"
+                onClick={isAgentUnlocked ? lockAgentPortal : openAgentAccessModal}
+                aria-label={isAgentUnlocked ? 'የደላላ ክፍል ዝጋ' : 'የደላላ መግቢያ'}
+                title={isAgentUnlocked ? 'የደላላ ክፍል ዝጋ' : 'የደላላ መግቢያ'}
+                className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center border transition-all cursor-pointer ${
+                  isAgentUnlocked
+                    ? 'bg-[#E5B94C] border-[#F3D680] text-[#072930] hover:brightness-105'
+                    : 'bg-white/8 border-white/18 text-[#FAF6EC]/65 hover:text-[#F3DFA2] hover:bg-white/16 hover:border-[#E5B94C]/40'
+                }`}
+              >
+                <i
+                  className={`fa-solid ${isAgentUnlocked ? 'fa-lock-open' : 'fa-lock'} text-[10.5px] sm:text-[11px]`}
+                ></i>
+              </button>
+            </div>
+          </div>
+
+          <div className="luxury-hairline h-px my-2.5" aria-hidden="true"></div>
+
+          {/* Recessed Brushed-Gold Role Switcher (ገዢ / ሻጭ — ደላላ only when unlocked) */}
+          <div
+            className={`grid ${isAgentUnlocked ? 'grid-cols-3' : 'grid-cols-2'} gap-1.5 bg-black/25 p-1 rounded-2xl border border-white/10 sm:max-w-sm sm:mx-auto`}
+            role="tablist"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={currentRole === 'buyer'}
+              onClick={() => setCurrentRole('buyer')}
+              id="role-btn-buyer"
+              className={`role-tab py-1.5 px-3 rounded-xl text-[13px] transition-all duration-200 flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                currentRole === 'buyer'
+                  ? 'font-extrabold luxury-gold-tab'
+                  : 'font-semibold text-[#FAF6EC]/80 hover:text-[#FAF6EC] hover:bg-white/8'
+              }`}
+            >
+              <i className="fa-solid fa-bag-shopping text-[11px]"></i>
+              <span>ገዢ</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={currentRole === 'seller'}
+              onClick={() => setCurrentRole('seller')}
+              id="role-btn-seller"
+              className={`role-tab py-1.5 px-3 rounded-xl text-[13px] transition-all duration-200 flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                currentRole === 'seller'
+                  ? 'font-extrabold luxury-gold-tab'
+                  : 'font-semibold text-[#FAF6EC]/80 hover:text-[#FAF6EC] hover:bg-white/8'
+              }`}
+            >
+              <i className="fa-solid fa-store text-[11px]"></i>
+              <span>ሻጭ</span>
+            </button>
+            {isAgentUnlocked && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={currentRole === 'agent'}
+                onClick={() => setCurrentRole('agent')}
+                id="role-btn-agent"
+                className={`role-tab py-1.5 px-3 rounded-xl text-[13px] transition-all duration-200 flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                  currentRole === 'agent'
+                    ? 'font-extrabold luxury-gold-tab'
+                    : 'font-semibold text-[#FAF6EC]/80 hover:text-[#FAF6EC] hover:bg-white/8'
+                }`}
+              >
+                <i className="fa-solid fa-user-tie text-[11px]"></i>
+                <span>ደላላ</span>
+              </button>
+            )}
+          </div>
+        </header>
+
+        {/* Non-Intrusive Toast Notification */}
+        <div
+          id="toast-container"
+          aria-live="polite"
+          className={`fixed top-4 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-sm pointer-events-none transition-all duration-300 ${
+            toast.visible ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-4'
+          }`}
+        >
+          <div className="glass-dark-ink text-white px-4 py-3 rounded-2xl flex items-center gap-3 text-sm font-semibold">
+            <i
+              id="toast-icon"
+              className={
+                toast.isGold
+                  ? 'fa-solid fa-sparkles text-birr-goldBright text-base'
+                  : 'fa-solid fa-circle-check text-birr-goldBright text-base'
+              }
+            ></i>
+            <span id="toast-message">{toast.message}</span>
+          </div>
+        </div>
+
+        {/* MAIN WORKSPACE AREA */}
+        <main className={`px-3.5 sm:px-5 pt-3.5 ${currentRole === 'buyer' ? 'pb-24' : 'pb-8'}`}>
+          {/* VIEW 1: BUYER WORKSPACE (ገዢ) */}
+          {currentRole === 'buyer' && (
+            <section id="view-buyer" className="fade-in">
+              {/* Sub-view A: Marketplace Feed (ገበያ) */}
+              {currentBottomTab === 'market' && (
+                <div id="buyer-tab-market">
+                  <PromoCarousel
+                    onSelectCategory={(cat) => setCurrentCategory(cat)}
+                    onOpenWishlist={() => openWishlistModal('')}
+                    onSwitchToSeller={() => setCurrentRole('seller')}
+                  />
+                  <div className="flex items-center justify-between gap-2 mb-2.5">
+                    <div className="flex items-baseline gap-2 min-w-0">
+                      <h2 className="text-lg font-extrabold text-[#072930] tracking-tight">ገበያ</h2>
+                      <span
+                        id="listing-count"
+                        className="text-xs font-medium text-[#072930]/60 tabular-nums whitespace-nowrap"
+                      >
+                        · {filteredListings.length} ዕቃዎች
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (searchOpen || searchQuery) {
+                            setSearchQuery('');
+                            setSearchOpen(false);
+                          } else {
+                            setSearchOpen(true);
+                          }
+                        }}
+                        aria-label={searchOpen || searchQuery ? 'ፍለጋ ዝጋ' : 'ፈልግ'}
+                        aria-expanded={searchOpen || Boolean(searchQuery)}
+                        title={searchOpen || searchQuery ? 'ፍለጋ ዝጋ' : 'ፈልግ'}
+                        className={`w-8 h-8 rounded-full flex items-center justify-center border backdrop-blur-md transition-all cursor-pointer ${
+                          searchOpen || searchQuery
+                            ? 'bg-[#093A44]/90 text-[#F3D680] border-[#0D5560] shadow-xs'
+                            : 'bg-[#E6F6FA]/75 text-[#0D5560] border-white/80 hover:bg-[#EFFAFF]/90 hover:border-[#7DD3E0]'
+                        }`}
+                      >
+                        <i
+                          className={`fa-solid ${
+                            searchOpen || searchQuery ? 'fa-xmark' : 'fa-magnifying-glass'
+                          } text-xs`}
+                        ></i>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Expandable Search Input (takes zero height when collapsed) */}
+                  {(searchOpen || searchQuery) && (
+                    <div className="relative mb-2.5 fade-in">
+                      <i className="fa-solid fa-magnifying-glass absolute right-3.5 top-1/2 -translate-y-1/2 text-birr-forest/75 text-xs"></i>
+                      <input
+                        ref={searchInputRef}
+                        type="text"
+                        id="search-input"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder="ገበያ ውስጥ ይፈልጉ... (ለምሳሌ፡ ቤት፣ ቪትዝ፣ ባጃጅ)"
+                        className="w-full glass-input rounded-xl py-2 pr-9 pl-9 text-sm text-birr-ink placeholder-birr-ink/50 focus:outline-none focus:border-birr-forest focus:ring-2 focus:ring-birr-forest/20 transition-all"
+                      />
+                      {searchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSearchQuery('');
+                            searchInputRef.current?.focus();
+                          }}
+                          aria-label="ፍለጋ አጽዳ"
+                          className="absolute left-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-birr-ink/10 hover:bg-birr-ink/20 text-birr-ink flex items-center justify-center cursor-pointer"
+                        >
+                          <i className="fa-solid fa-xmark text-[10px]"></i>
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Interactive Category Filter Tabs */}
+                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 mb-3.5">
+                    {CATEGORIES.map((category) => {
+                      const isActive = currentCategory === category;
+                      return (
+                        <button
+                          key={category}
+                          type="button"
+                          onClick={() => setCurrentCategory(category)}
+                          className={`cat-pill shrink-0 px-3.5 py-1.5 rounded-xl text-xs backdrop-blur-md transition-all whitespace-nowrap cursor-pointer ${
+                            isActive
+                              ? 'active font-extrabold bg-[#093A44]/90 text-[#F3D680] shadow-xs border border-[#7DD3E0]/45'
+                              : 'font-semibold text-[#072930]/82 bg-[#E8F7FB]/65 border border-white/75 hover:border-[#7DD3E0]/75 hover:text-[#072930] hover:bg-[#F0FAFD]/80'
+                          }`}
+                        >
+                          {category}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Responsive Luxury Marketplace Grid (2-col mobile, 3-col tablet, 4-col desktop) */}
+                  <div
+                    id="marketplace-grid"
+                    className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4"
+                  >
+                    {listingsLoading ? (
+                      Array.from({ length: 4 }).map((_, idx) => (
+                        <div
+                          key={idx}
+                          className="luxury-card rounded-2xl overflow-hidden animate-pulse"
+                        >
+                          <div className="aspect-[4/3] bg-[#0D5560]/12" />
+                          <div className="p-3 space-y-2">
+                            <div className="h-2.5 rounded bg-[#072930]/10 w-1/2" />
+                            <div className="h-3.5 rounded bg-[#072930]/12 w-4/5" />
+                            <div className="h-3.5 rounded bg-[#0D5560]/15 w-2/3 mt-2" />
+                          </div>
+                        </div>
+                      ))
+                    ) : listingsError ? (
+                      <div className="col-span-full luxury-card rounded-2xl overflow-hidden fade-in">
+                        <div className="birr-security-ribbon"></div>
+                        <div className="p-5 text-center">
+                          <div className="w-11 h-11 rounded-2xl bg-birr-crimson/10 border border-birr-crimson/25 text-birr-crimson flex items-center justify-center mx-auto mb-2.5">
+                            <i className="fa-solid fa-wifi text-base"></i>
+                          </div>
+                          <h3 className="text-sm font-extrabold text-birr-ink">
+                            ዕቃዎቹን መጫን አልተቻለም
+                          </h3>
+                          <p className="text-xs text-birr-ink/75 mt-1 max-w-xs mx-auto">
+                            እባክዎ የኢንተርኔት ግንኙነትዎን ያረጋግጡና እንደገና ይሞክሩ።
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => void loadListings()}
+                            className="mt-3 w-full bg-gradient-to-r from-birr-ink to-birr-forest hover:brightness-110 text-white font-extrabold py-2.5 px-4 rounded-xl text-xs shadow-sm transition-all flex items-center justify-center gap-2 cursor-pointer"
+                          >
+                            <i className="fa-solid fa-rotate-right text-birr-goldBright"></i>
+                            <span>እንደገና ሞክር</span>
+                          </button>
+                        </div>
+                      </div>
+                    ) : filteredListings.length === 0 ? (
+                      <>
+                        <div className="col-span-full luxury-card rounded-2xl overflow-hidden fade-in">
+                          <div className="birr-security-ribbon"></div>
+                          <div className="p-5 text-center">
+                            <div className="w-10 h-10 rounded-xl bg-birr-gold/20 border border-birr-gold/40 text-birr-ink flex items-center justify-center mx-auto mb-2">
+                              <i className="fa-solid fa-wand-magic-sparkles text-base text-birr-forest"></i>
+                            </div>
+                            <h3 className="text-sm font-extrabold text-birr-ink">
+                              የፈለጉት ዕቃ ገበያ ውስጥ አልተገኘም?
+                            </h3>
+                            <p className="text-xs text-birr-ink/75 mt-1 leading-relaxed max-w-xs mx-auto">
+                              ፍላጎትዎን እዚህ ያስቀምጡ — ደላሎች አፈላልገው ያገናኙዎታል።
+                            </p>
+                            <div className="mt-3.5 flex gap-2 max-w-xs mx-auto">
+                              {listings.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setCurrentCategory('ሁሉም');
+                                    setSearchQuery('');
+                                  }}
+                                  className="px-3.5 py-2.5 rounded-xl text-xs font-extrabold bg-white/90 border border-birr-gold/40 text-birr-ink hover:bg-white transition-all shrink-0 cursor-pointer"
+                                >
+                                  ሁሉንም አሳይ
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => openWishlistModal(searchQuery.trim())}
+                                className="flex-1 bg-gradient-to-r from-[#083B44] to-[#0E5E6C] hover:brightness-110 text-[#F3D680] font-extrabold py-2.5 px-4 rounded-xl text-xs shadow-sm transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                              >
+                                <i className="fa-solid fa-plus"></i>
+                                <span>ፍላጎቴን አስቀምጥ</span>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+
+                        {listings.length > 0 && (
+                          <>
+                            <div className="col-span-full flex items-center justify-between pt-2">
+                              <h3 className="text-xs font-extrabold text-[#072930]/82">
+                                ሌሎች በገበያ ላይ ያሉ ዕቃዎች
+                              </h3>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setCurrentCategory('ሁሉም');
+                                  setSearchQuery('');
+                                }}
+                                className="text-[11px] font-bold text-[#0D5560] hover:underline cursor-pointer"
+                              >
+                                ሁሉንም ይመልከቱ
+                              </button>
+                            </div>
+                            {listings.slice(0, 4).map((item) => (
+                              <ListingCard
+                                key={`suggested-${item.id}`}
+                                item={item}
+                                onSelect={openDetailModal}
+                                onKeyDown={handleCardKeyDown}
+                              />
+                            ))}
+                          </>
+                        )}
+                      </>
+                    ) : (
+                      filteredListings.map((item) => (
+                        <ListingCard
+                          key={item.id}
+                          item={item}
+                          onSelect={openDetailModal}
+                          onKeyDown={handleCardKeyDown}
+                        />
+                      ))
+                    )}
+                  </div>
+
+                  {/* Subtle Luxury Footer Banner for Buyer Wishlist ("ፍላጎት ማስቀመጫ") */}
+                  {filteredListings.length > 0 && (
+                    <div
+                      id="wishlist-footer-banner"
+                      className="mt-5 luxury-card rounded-2xl p-4 flex items-center justify-between gap-3"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-10 h-10 rounded-xl bg-[#093A44] text-[#F3D680] border border-[#7DD3E0]/35 flex items-center justify-center shrink-0">
+                          <i className="fa-solid fa-wand-magic-sparkles text-sm"></i>
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-[13px] font-extrabold text-[#072930]">የሚፈልጉትን ዕቃ አጡ?</p>
+                          <p className="text-[11px] text-[#072930]/68 font-medium truncate">
+                            ፍላጎትዎን ያስቀምጡ — ደላሎች አፈላልገው ያገናኙዎታል
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => openWishlistModal('')}
+                        className="shrink-0 px-3.5 py-2 rounded-xl text-xs font-extrabold luxury-gold-tab hover:brightness-105 transition-all cursor-pointer whitespace-nowrap"
+                      >
+                        + ፍላጎት አስቀምጥ
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Sub-view B: My Orders & Saved Wishes (ትዕዛዞቼ) */}
+              {currentBottomTab === 'orders' && (
+                <div id="buyer-tab-orders" className="fade-in space-y-4">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h2 className="text-lg font-extrabold text-birr-ink">ትዕዛዞቼ እና ፍላጎቶቼ</h2>
+                      <p className="text-xs text-birr-ink/75 font-medium">
+                        የግዢ ጥያቄዎችዎ እና ለደላላ የተላኩ ፍላጎቶች
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => openWishlistModal('')}
+                      className="px-3 py-1.5 rounded-xl bg-birr-forest text-white text-xs font-extrabold shadow-xs flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <i className="fa-solid fa-plus text-[10px]"></i>
+                      <span>አዲስ ፍላጎት</span>
+                    </button>
+                  </div>
+
+                  {/* Saved Buyer Wishes Section */}
+                  <div id="buyer-wishes-section">
+                    <h3 className="text-xs font-extrabold text-birr-ink/80 uppercase tracking-wide mb-2 flex items-center gap-1.5">
+                      <i className="fa-solid fa-bookmark text-birr-gold"></i>
+                      <span>የተቀመጡ የገዢ ፍላጎቶች (ፍላጎት ማስቀመጫ)</span>
+                    </h3>
+                    <div id="wishes-list" className="space-y-2.5">
+                      {buyerWishes.length === 0 ? (
+                        <div className="glass-card rounded-2xl p-4 text-center text-xs text-birr-ink/70">
+                          እስካሁን ያስቀመጡት የፍላጎት ጥያቄ የለም።
+                        </div>
+                      ) : (
+                        buyerWishes.map((w) => {
+                          const isMatched = w.status === 'matched';
+                          return (
+                            <div key={w.wishId} className="glass-card rounded-3xl p-4 border-birr-gold/55">
+                              <div className="flex items-center justify-between gap-2 mb-1.5">
+                                <span className="text-[11px] font-bold text-birr-ink/60">
+                                  #{w.wishId} • {w.category} • {w.timestamp}
+                                </span>
+                                {isMatched ? (
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-birr-forest/15 text-birr-forest border border-birr-forest/25">
+                                    <i className="fa-solid fa-circle-check"></i> ደላላ ተመድቧል
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-birr-gold/25 text-birr-ink border border-birr-gold/45">
+                                    <i className="fa-solid fa-hourglass-half text-amber-800"></i> በመጠባበቅ ላይ
+                                  </span>
+                                )}
+                              </div>
+
+                              <h4 className="text-base font-extrabold text-birr-ink">
+                                {w.description}
+                              </h4>
+                              <p className="text-xs font-extrabold text-birr-forest mt-0.5">
+                                የበጀት ግምት፦ {formatBirr(w.budget)}
+                              </p>
+                              {w.note && <p className="text-xs text-birr-ink/75 mt-1">{w.note}</p>}
+
+                              <div className="mt-2.5 bg-white/65 rounded-2xl p-2.5 border border-white/80 text-[11px]">
+                                {isMatched ? (
+                                  <p className="text-birr-forest font-extrabold">
+                                    ✓{' '}
+                                    {w.agentReply ||
+                                      'ደላላው ተመሳሳይ አቅራቢ አግኝቷል! በስልክ ቁጥር 0911-22-3344 ይገናኙ።'}
+                                  </p>
+                                ) : (
+                                  <p className="text-amber-900 font-semibold">
+                                    ⏳ ፍላጎትዎ ለተረጋገጡ የአለታ ወንዶ ደላሎች ተላልፏል።
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Direct Item Purchase Requests Section */}
+                  <div className="pt-1">
+                    <h3 className="text-xs font-extrabold text-birr-ink/80 uppercase tracking-wide mb-2 flex items-center gap-1.5">
+                      <i className="fa-solid fa-handshake text-birr-forest"></i>
+                      <span>የቀጥታ ግዢ ጥያቄዎች</span>
+                    </h3>
+                    <div id="orders-list" className="space-y-3">
+                      {orders.length === 0 ? (
+                        <div className="glass-card rounded-2xl p-4 text-center text-xs text-birr-ink/70">
+                          እስካሁን ምንም ቀጥታ የግዢ ጥያቄ አላስገቡም።
+                        </div>
+                      ) : (
+                        orders.map((ord) => {
+                          const isVerified = ord.status === 'verified';
+                          return (
+                            <div key={ord.orderId} className="glass-card rounded-3xl p-4">
+                              <div className="flex items-center justify-between gap-2 mb-1.5">
+                                <span className="text-[11px] font-bold text-birr-ink/60">
+                                  #{ord.orderId} • {ord.timestamp}
+                                </span>
+                                {isVerified ? (
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-birr-forest/15 text-birr-forest border border-birr-forest/25">
+                                    <i className="fa-solid fa-circle-check"></i> ደላላ ተመድቧል
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-birr-gold/25 text-birr-ink border border-birr-gold/45">
+                                    <i className="fa-solid fa-clock text-amber-800"></i> በመጠባበቅ ላይ
+                                  </span>
+                                )}
+                              </div>
+
+                              <h4 className="text-base font-extrabold text-birr-ink">
+                                {ord.itemTitle}
+                              </h4>
+                              <p className="text-sm font-extrabold text-birr-forest mt-0.5">
+                                {formatBirr(ord.price)}
+                              </p>
+
+                              <div className="mt-2.5 bg-white/65 rounded-2xl p-3 border border-white/80 text-xs text-birr-ink/80 space-y-1">
+                                {ord.location ? (
+                                  <p>
+                                    <span className="font-extrabold text-birr-ink">ቦታ፦</span>{' '}
+                                    {ord.location}
+                                  </p>
+                                ) : null}
+                                <p>
+                                  <span className="font-extrabold text-birr-ink">መልዕክት፦</span>{' '}
+                                  {ord.note}
+                                </p>
+                                <p
+                                  className={`pt-1 text-[11px] ${
+                                    isVerified
+                                      ? 'text-birr-forest font-extrabold'
+                                      : 'text-amber-900 font-semibold'
+                                  }`}
+                                >
+                                  {isVerified
+                                    ? '✓ ደላላው ከሻጩ ጋር ተነጋግሯል፤ የመገናኛ ቀጠሮ ተይዟል (ስልክ፡ 0911-22-3344)።'
+                                    : '⏳ ደላላው የንብረቱን ትክክለኛነት እያረጋገጠ ነው። ማንነትዎ ስውር ነው።'}
+                                </p>
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* VIEW 2: SELLER WORKSPACE (ሻጭ) */}
+          {currentRole === 'seller' && (
+            <section id="view-seller" className="fade-in space-y-5">
+              <div className="glass-card rounded-3xl overflow-hidden">
+                <div className="birr-security-ribbon"></div>
+                <div className="p-4">
+                  <div className="flex items-center justify-between mb-3">
+                    <div>
+                      <h2 className="text-base font-extrabold text-birr-ink">አዲስ ዕቃ / ንብረት ይለጥፉ</h2>
+                      <p className="text-xs text-birr-ink/75">
+                        ስልክ ቁጥርዎ ከህዝብ ስውር ነው፤ ደላላው ብቻ ያገናኝዎታል
+                      </p>
+                    </div>
+                    <span className="w-9 h-9 rounded-2xl bg-birr-forest/15 border border-birr-forest/25 text-birr-forest flex items-center justify-center shrink-0">
+                      <i className="fa-solid fa-plus text-sm"></i>
+                    </span>
+                  </div>
+
+                  <form id="seller-form" onSubmit={handlePostItem} className="space-y-3">
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div>
+                        <label
+                          htmlFor="item-category"
+                          className="block text-xs font-bold text-birr-ink mb-1"
+                        >
+                          ምድብ *
+                        </label>
+                        <select
+                          id="item-category"
+                          value={itemCategory}
+                          onChange={(e) => setItemCategory(e.target.value as ItemCategory)}
+                          className="w-full glass-input rounded-xl px-3 py-2.5 text-sm text-birr-ink focus:outline-none focus:border-birr-forest"
+                        >
+                          {ITEM_CATEGORIES.map((cat) => (
+                            <option key={cat} value={cat}>
+                              {cat}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="item-price"
+                          className="block text-xs font-bold text-birr-ink mb-1"
+                        >
+                          ዋጋ (በብር) *
+                        </label>
+                        <input
+                          type="number"
+                          id="item-price"
+                          required
+                          min={1}
+                          value={itemPrice}
+                          onChange={(e) => setItemPrice(e.target.value)}
+                          placeholder="ለምሳሌ፡ 150000"
+                          className="w-full glass-input rounded-xl px-3.5 py-2.5 text-sm text-birr-ink focus:outline-none focus:border-birr-forest"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="item-title"
+                        className="block text-xs font-bold text-birr-ink mb-1"
+                      >
+                        የዕቃው / ንብረቱ ስም *
+                      </label>
+                      <input
+                        type="text"
+                        id="item-title"
+                        required
+                        value={itemTitle}
+                        onChange={(e) => setItemTitle(e.target.value)}
+                        placeholder="ለምሳሌ፡ ባለ 2 ክፍል ዘመናዊ ቤት"
+                        className="w-full glass-input rounded-xl px-3.5 py-2.5 text-sm text-birr-ink focus:outline-none focus:border-birr-forest"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div>
+                        <label
+                          htmlFor="item-location"
+                          className="block text-xs font-bold text-birr-ink mb-1"
+                        >
+                          ሰፈር / አካባቢ <span className="text-birr-ink/50 font-medium">(አማራጭ)</span>
+                        </label>
+                        <input
+                          type="text"
+                          id="item-location"
+                          maxLength={60}
+                          value={itemLocation}
+                          onChange={(e) => setItemLocation(e.target.value)}
+                          placeholder="ለምሳሌ፡ መሀል ከተማ"
+                          className="w-full glass-input rounded-xl px-3.5 py-2.5 text-sm text-birr-ink focus:outline-none focus:border-birr-forest"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="seller-phone"
+                          className="block text-xs font-bold text-birr-ink mb-1"
+                        >
+                          የሻጭ ስልክ (ስውር) *
+                        </label>
+                        <input
+                          type="tel"
+                          id="seller-phone"
+                          required
+                          value={sellerPhone}
+                          onChange={(e) => setSellerPhone(e.target.value)}
+                          className="w-full glass-input rounded-xl px-3.5 py-2.5 text-sm text-birr-ink focus:outline-none focus:border-birr-forest"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="item-desc"
+                        className="block text-xs font-bold text-birr-ink mb-1"
+                      >
+                        አጭር መግለጫ
+                      </label>
+                      <textarea
+                        id="item-desc"
+                        rows={2}
+                        value={itemDesc}
+                        onChange={(e) => setItemDesc(e.target.value)}
+                        placeholder="የዕቃውን ሁኔታ፣ ስፋት ወይም ተጨማሪ መረጃ እዚህ ይጻፉ..."
+                        className="w-full glass-input rounded-xl px-3.5 py-2 text-sm text-birr-ink focus:outline-none focus:border-birr-forest"
+                      />
+                    </div>
+
+                    <button
+                      type="submit"
+                      className="w-full bg-gradient-to-r from-birr-forest to-birr-sage hover:from-birr-ink hover:to-birr-forest active:scale-[0.99] text-white font-extrabold py-3.5 px-4 rounded-xl text-sm shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <i className="fa-solid fa-paper-plane text-birr-goldBright"></i>
+                      <span>በደላላ ማረጋገጫ ገበያ ላይ ይልቀቁ</span>
+                    </button>
+                  </form>
+                </div>
+              </div>
+
+              {/* Seller's Active Listings */}
+              <div>
+                <h3 className="text-sm font-extrabold text-birr-ink mb-2.5 flex items-center justify-between">
+                  <span>እርስዎ የለጠፏቸው ዕቃዎች</span>
+                  <span
+                    id="seller-count"
+                    className="text-xs font-extrabold text-birr-forest bg-white/75 border border-birr-forest/25 px-2.5 py-0.5 rounded-full"
+                  >
+                    {userListings.length}
+                  </span>
+                </h3>
+                <div id="seller-listings-container" className="space-y-2.5">
+                  {userListings.length === 0 ? (
+                    <div className="glass-card rounded-2xl border-dashed p-5 text-center text-xs font-medium text-birr-ink/70">
+                      እስካሁን አዲስ ዕቃ አልለጠፉም። ከላይ ያለውን ቅጽ በመሙላት ይሞክሩ።
+                    </div>
+                  ) : (
+                    userListings.map((item) => (
+                      <div
+                        key={item.id}
+                        className="glass-card rounded-2xl p-3.5 flex items-center justify-between gap-3"
+                      >
+                        <div>
+                          <div className="flex items-center gap-1.5">
+                            <span>{item.emoji}</span>
+                            <h4 className="text-sm font-extrabold text-birr-ink">{item.title}</h4>
+                          </div>
+                          <p className="text-xs font-extrabold text-birr-forest mt-0.5">
+                            {formatBirr(item.price)}
+                            {item.location ? ` • ${item.location}` : ''}
+                          </p>
+                        </div>
+                        <span className="px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-birr-forest/15 text-birr-forest border border-birr-forest/25 shrink-0">
+                          በገበያ ላይ
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            </section>
+          )}
+
+          {/* VIEW 3: BROKER WORKSPACE (ደላላ — visible ONLY when unlocked) */}
+          {currentRole === 'agent' && isAgentUnlocked && (
+            <section id="view-agent" className="fade-in space-y-4">
+              {/* Verified Broker & 2% Commission Tracker Card */}
+              <div className="glass-dark-ink text-white rounded-3xl p-4 relative overflow-hidden">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-gradient-to-r from-birr-gold to-birr-goldBright text-birr-ink mb-2">
+                      <i className="fa-solid fa-certificate"></i> የተረጋገጠ ደላላ #
+                      {agentLabel || 'AW-04'}
+                    </span>
+                    <h2 className="text-base font-extrabold">የደላላ ማጣሪያ እና ኮሚሽን ቋት</h2>
+                    <p className="text-xs text-white/80 mt-0.5">
+                      የገዢ ጥያቄዎችን እና ያልተገኙ ዕቃዎች ፍላጎትን ያገናኙ
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={lockAgentPortal}
+                    className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-white/12 hover:bg-white/20 border border-white/20 text-white transition-all cursor-pointer"
+                  >
+                    <i className="fa-solid fa-right-from-bracket text-birr-goldBright"></i>
+                    <span>ውጣ</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3 mt-4 pt-3 border-t border-white/15">
+                  <div className="bg-white/10 backdrop-blur-md rounded-2xl p-2.5 border border-white/15">
+                    <p className="text-[11px] text-white/75">ጠቅላላ የተገኘ ኮሚሽን (2%)</p>
+                    <p
+                      id="agent-total-commission"
+                      className="text-base font-extrabold text-birr-goldBright mt-0.5"
+                    >
+                      {formatBirr(totalCommission)}
+                    </p>
+                  </div>
+                  <div className="bg-white/10 backdrop-blur-md rounded-2xl p-2.5 border border-white/15">
+                    <p className="text-[11px] text-white/75">ክትትል የሚፈልጉ</p>
+                    <p id="agent-pending-count" className="text-base font-extrabold text-white mt-0.5">
+                      {pendingTotal} ጉዳዮች
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Two Clean Sub-Tabs inside Agent View */}
+              <div className="grid grid-cols-2 gap-2 bg-white/55 backdrop-blur-md p-1 rounded-2xl border border-birr-gold/35">
+                <button
+                  type="button"
+                  onClick={() => setCurrentAgentSubTab('deals')}
+                  id="agent-subtab-deals"
+                  className={`py-2.5 px-3 rounded-xl text-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                    currentAgentSubTab === 'deals'
+                      ? 'font-extrabold bg-birr-ink text-white shadow-xs'
+                      : 'font-bold text-birr-ink hover:bg-white/60'
+                  }`}
+                >
+                  <span>የግዢ ጥያቄዎች</span>
+                  <span
+                    id="agent-deals-badge"
+                    className="px-1.5 py-0.5 rounded-full text-[10px] bg-birr-gold text-birr-ink"
+                  >
+                    {agentOrders.length}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCurrentAgentSubTab('wishes')}
+                  id="agent-subtab-wishes"
+                  className={`py-2.5 px-3 rounded-xl text-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                    currentAgentSubTab === 'wishes'
+                      ? 'font-extrabold bg-birr-ink text-white shadow-xs'
+                      : 'font-bold text-birr-ink hover:bg-white/60'
+                  }`}
+                >
+                  <span>የገዢዎች ፍላጎት</span>
+                  <span
+                    id="agent-wishes-badge"
+                    className="px-1.5 py-0.5 rounded-full text-[10px] bg-birr-forest text-white"
+                  >
+                    {agentWishes.length}
+                  </span>
+                </button>
+              </div>
+
+              {/* Agent Sub-tab 1: Direct Buy Requests ("የግዢ ጥያቄዎች") */}
+              {currentAgentSubTab === 'deals' && (
+                <div id="agent-panel-deals" className="space-y-3">
+                  <div id="agent-deals-list" className="space-y-3">
+                    {agentOrders.length === 0 ? (
+                      <div className="glass-card rounded-3xl p-6 text-center text-xs text-birr-ink/70 font-semibold">
+                        እስካሁን የቀረበ የግዢ ጥያቄ የለም።
+                      </div>
+                    ) : (
+                    agentOrders.map((ord) => {
+                      const isVerified = ord.status === 'verified';
+                      return (
+                        <div key={ord.orderId} className="glass-card rounded-3xl p-4 space-y-3">
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <span className="text-[11px] font-bold text-birr-ink/60">
+                                ትዕዛዝ #{ord.orderId}
+                              </span>
+                              <h4 className="text-base font-extrabold text-birr-ink">
+                                {ord.itemTitle}
+                              </h4>
+                              <p className="text-xs font-extrabold text-birr-forest">
+                                {formatBirr(ord.price)}
+                              </p>
+                            </div>
+                            <div className="text-left bg-birr-gold/20 border border-birr-gold/45 px-2.5 py-1.5 rounded-2xl">
+                              <p className="text-[10px] font-bold text-birr-ink/80">ኮሚሽን (2%)</p>
+                              <p className="text-xs font-extrabold text-birr-ink">
+                                {formatBirr(ord.commission)}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="bg-white/70 rounded-2xl p-3 border border-white/80 text-xs space-y-1">
+                            <p className="text-[11px] font-extrabold text-birr-ink flex items-center gap-1.5">
+                              <i className="fa-solid fa-eye-slash text-birr-gold"></i>
+                              <span>ሚስጥራዊ የገዢ መረጃ፦</span>
+                            </p>
+                            <p className="text-birr-ink/85">
+                              <span className="font-bold">ገዢ፦</span> {ord.buyerName} (
+                              {ord.buyerPhone})
+                            </p>
+                            <p className="text-birr-ink/75">
+                              <span className="font-bold">ፍላጎት፦</span> {ord.note}
+                            </p>
+                          </div>
+
+                          {isVerified ? (
+                            <div className="w-full py-2.5 px-3 rounded-xl bg-birr-forest/15 border border-birr-forest/25 text-birr-forest text-xs font-extrabold text-center flex items-center justify-center gap-1.5">
+                              <i className="fa-solid fa-circle-check"></i>
+                              <span>ተረጋግጧል • ኮሚሽን ተመዝግቧል</span>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => approveDealByAgent(ord.orderId)}
+                              className="w-full bg-gradient-to-r from-birr-gold to-birr-goldBright hover:brightness-105 active:scale-[0.99] text-birr-ink font-extrabold py-3 px-4 rounded-xl text-xs shadow-sm transition-all flex items-center justify-center gap-2 cursor-pointer"
+                            >
+                              <i className="fa-solid fa-shield-check"></i>
+                              <span>አረጋግጥና አገናኝ</span>
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Agent Sub-tab 2: Buyer Wishlist Requests ("የገዢዎች ፍላጎት") */}
+              {currentAgentSubTab === 'wishes' && (
+                <div id="agent-panel-wishes" className="space-y-3">
+                  <div id="agent-wishes-list" className="space-y-3">
+                    {agentWishes.length === 0 ? (
+                      <div className="glass-card rounded-3xl p-6 text-center text-xs text-birr-ink/70 font-semibold">
+                        እስካሁን የተመዘገበ የገዢ ፍላጎት የለም።
+                      </div>
+                    ) : (
+                    agentWishes.map((w) => {
+                      const isMatched = w.status === 'matched';
+                      const estCommission = Math.round(w.budget * 0.02);
+                      return (
+                        <div
+                          key={w.wishId}
+                          className="glass-card rounded-3xl p-4 space-y-3 border-birr-gold/55"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-birr-forest">
+                                <i className="fa-solid fa-wand-magic-sparkles"></i> ፍላጎት #{w.wishId}{' '}
+                                • {w.category}
+                              </span>
+                              <h4 className="text-base font-extrabold text-birr-ink mt-0.5">
+                                {w.description}
+                              </h4>
+                              <p className="text-xs font-extrabold text-birr-forest">
+                                የበጀት ግምት፦ {formatBirr(w.budget)}
+                              </p>
+                            </div>
+                            <div className="text-left bg-birr-gold/20 border border-birr-gold/45 px-2.5 py-1.5 rounded-2xl">
+                              <p className="text-[10px] font-bold text-birr-ink/80">ግምት ኮሚሽን</p>
+                              <p className="text-xs font-extrabold text-birr-ink">
+                                {formatBirr(estCommission)}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="bg-white/70 rounded-2xl p-3 border border-white/80 text-xs space-y-1">
+                            <p className="text-birr-ink/85">
+                              <span className="font-bold">ፈላጊ ገዢ፦</span> {w.buyerName} (
+                              {w.buyerPhone})
+                            </p>
+                            {w.note && (
+                              <p className="text-birr-ink/75">
+                                <span className="font-bold">ማስታወሻ፦</span> {w.note}
+                              </p>
+                            )}
+                          </div>
+
+                          {isMatched ? (
+                            <div className="w-full py-2.5 px-3 rounded-xl bg-birr-forest/15 border border-birr-forest/25 text-birr-forest text-xs font-extrabold text-center flex items-center justify-center gap-1.5">
+                              <i className="fa-solid fa-circle-check"></i>
+                              <span>ለገዢው ምላሽ ተልኳል • ኮሚሽን ተመዝግቧል</span>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => matchWishByAgent(w.wishId)}
+                              className="w-full bg-gradient-to-r from-birr-forest to-birr-sage hover:from-birr-ink hover:to-birr-forest active:scale-[0.99] text-white font-extrabold py-3 px-4 rounded-xl text-xs shadow-sm transition-all flex items-center justify-center gap-2 cursor-pointer"
+                            >
+                              <i className="fa-solid fa-magnifying-glass-plus text-birr-goldBright"></i>
+                              <span>ዕቃውን አግኝቻለሁ / ምላሽ ስጥ</span>
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })
+                    )}
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
+        </main>
+
+        {/* BOTTOM NAVIGATION BAR (Buyer Mode Only: ገበያ / ትዕዛዞቼ) */}
+        {currentRole === 'buyer' && (
+          <nav
+            id="buyer-bottom-nav"
+            className="fixed bottom-0 left-0 right-0 z-30 px-3 pb-3 pt-1 pointer-events-none"
+          >
+            <div className="max-w-md mx-auto luxury-bottom-nav rounded-2xl p-1 grid grid-cols-2 gap-1.5 pointer-events-auto">
+              <button
+                type="button"
+                onClick={() => setCurrentBottomTab('market')}
+                id="nav-btn-market"
+                className={`py-2.5 px-4 rounded-xl text-sm transition-all flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap ${
+                  currentBottomTab === 'market'
+                    ? 'font-extrabold bg-[#093A44]/92 text-[#F3D680] shadow-xs border border-[#7DD3E0]/35'
+                    : 'font-bold text-[#072930]/75 hover:bg-[#0D5560]/8'
+                }`}
+              >
+                <i className="fa-solid fa-shop text-xs"></i>
+                <span>ገበያ</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setCurrentBottomTab('orders')}
+                id="nav-btn-orders"
+                className={`py-2.5 px-4 rounded-xl text-sm transition-all flex items-center justify-center gap-2 relative cursor-pointer whitespace-nowrap ${
+                  currentBottomTab === 'orders'
+                    ? 'font-extrabold bg-[#093A44]/92 text-[#F3D680] shadow-xs border border-[#7DD3E0]/35'
+                    : 'font-bold text-[#072930]/75 hover:bg-[#0D5560]/8'
+                }`}
+              >
+                <i className="fa-solid fa-receipt text-xs"></i>
+                <span>ትዕዛዞቼ</span>
+                <span
+                  id="orders-badge"
+                  className="px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-[#E5B94C] text-[#072930] tabular-nums"
+                >
+                  {totalBadgeCount}
+                </span>
+              </button>
+            </div>
+          </nav>
+        )}
+      </div>
+
+      {/* MODAL 0: INTERACTIVE ITEM DETAIL DRAWER / MODAL */}
+      {activeDetailItem && (
+        <div
+          id="detail-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="detail-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeDetailModal();
+          }}
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-birr-ink/55 backdrop-blur-sm p-0 sm:p-4"
+        >
+          <div className="bg-[#E7F5F9]/92 backdrop-blur-2xl w-full max-w-md rounded-t-3xl sm:rounded-3xl overflow-hidden shadow-2xl border border-birr-gold/50 fade-in max-h-[90vh] flex flex-col">
+            <div className="birr-security-ribbon shrink-0"></div>
+
+            {/* Modal Top Header */}
+            <div className="px-5 pt-4 pb-2 flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2">
+                <span
+                  id="detail-category-badge"
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-extrabold bg-white/85 border border-birr-gold/35 text-birr-ink"
+                >
+                  {activeDetailItem.emoji} {activeDetailItem.category}
+                </span>
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-birr-forest/15 text-birr-forest border border-birr-forest/25">
+                  <i className="fa-solid fa-circle-check text-[10px]"></i> የተረጋገጠ
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={closeDetailModal}
+                aria-label="ዝጋ"
+                className="w-8 h-8 rounded-full bg-white/85 border border-gray-200 text-birr-ink hover:bg-white flex items-center justify-center shrink-0 shadow-2xs cursor-pointer"
+              >
+                <i className="fa-solid fa-xmark"></i>
+              </button>
+            </div>
+
+            {/* Scrollable Detail Content */}
+            <div className="px-5 pb-5 overflow-y-auto space-y-3.5">
+              {/* Full-Bleed Luxury Photo Banner */}
+              <div
+                id="detail-visual-box"
+                className="w-full rounded-2xl overflow-hidden border border-[#C89D3C]/35 relative shadow-sm"
+              >
+                <ListingMedia item={activeDetailItem} aspectClass="aspect-[16/10]" />
+                <div className="bg-[#E6F5F9]/85 backdrop-blur-md px-3 py-1.5 border-t border-white/60 flex items-center justify-between text-[11px]">
+                  <span id="detail-condition-pill" className="font-bold text-[#072930]/80 truncate">
+                    ሁኔታ፦ {activeDetailItem.condition || 'ንጹህ / ዝግጁ'}
+                  </span>
+                  <span className="text-[#0D5560] font-extrabold shrink-0">በደላላ የተረጋገጠ</span>
+                </div>
+              </div>
+
+              {/* Title & Price */}
+              <div>
+                <h3
+                  id="detail-title"
+                  className="text-lg font-extrabold text-birr-ink leading-snug"
+                >
+                  {activeDetailItem.title}
+                </h3>
+                <div className="mt-1.5 inline-flex items-baseline gap-2 px-3.5 py-1.5 rounded-2xl bg-birr-forest/12 border border-birr-forest/25">
+                  <span
+                    id="detail-price"
+                    className="text-xl font-extrabold text-birr-forest tracking-tight"
+                  >
+                    {formatBirr(activeDetailItem.price)}
+                  </span>
+                  <span className="text-[11px] font-bold text-birr-ink/65">(ድርድር አለው)</span>
+                </div>
+              </div>
+
+              {/* Structured Specs Grid */}
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="bg-white/75 backdrop-blur-md rounded-2xl p-3 border border-white/90">
+                  <p className="text-[10px] font-bold text-birr-ink/60">አካባቢ / ሰፈር</p>
+                  <p
+                    id="detail-location"
+                    className="text-xs font-extrabold text-birr-ink mt-0.5 flex items-center gap-1"
+                  >
+                    <i className="fa-solid fa-location-dot text-birr-forest"></i>{' '}
+                    {activeDetailItem.location || 'አልተገለጸም'}
+                  </p>
+                </div>
+                <div className="bg-white/75 backdrop-blur-md rounded-2xl p-3 border border-white/90">
+                  <p className="text-[10px] font-bold text-birr-ink/60">የሻጭ ሁኔታ</p>
+                  <p
+                    id="detail-seller"
+                    className="text-xs font-extrabold text-birr-ink mt-0.5 flex items-center gap-1"
+                  >
+                    <i className="fa-solid fa-user-shield text-birr-gold"></i>{' '}
+                    {activeDetailItem.sellerCode}
+                  </p>
+                </div>
+              </div>
+
+              {/* Key Highlights / Specifications */}
+              <div className="bg-white/75 backdrop-blur-md rounded-2xl p-3.5 border border-birr-gold/30 space-y-1.5">
+                <p className="text-xs font-extrabold text-birr-ink flex items-center gap-1.5">
+                  <i className="fa-solid fa-list-check text-birr-forest"></i>
+                  <span>ዝርዝር መረጃ እና መግለጫ</span>
+                </p>
+                <p
+                  id="detail-specs"
+                  className="text-[11px] font-bold text-birr-forest bg-birr-forest/8 px-2.5 py-1.5 rounded-xl"
+                >
+                  {activeDetailItem.specs ||
+                    (activeDetailItem.location
+                      ? `${activeDetailItem.category} • በአለታ ወንዶ ${activeDetailItem.location}`
+                      : activeDetailItem.category)}
+                </p>
+                <p id="detail-desc" className="text-xs text-birr-ink/85 leading-relaxed pt-0.5">
+                  {activeDetailItem.description}
+                </p>
+              </div>
+
+              {/* Optional Inline Quick Question Box for Agent */}
+              {askAgentOpen && (
+                <div
+                  id="ask-agent-box"
+                  className="bg-white/85 rounded-2xl p-3 border border-birr-forest/35 space-y-2 fade-in"
+                >
+                  <label
+                    htmlFor="agent-quick-question"
+                    className="block text-xs font-extrabold text-birr-ink"
+                  >
+                    ለደላላው ጥያቄዎን ይጻፉ፦
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      ref={quickQuestionInputRef}
+                      type="text"
+                      id="agent-quick-question"
+                      value={agentQuickQuestion}
+                      onChange={(e) => setAgentQuickQuestion(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          submitQuickAgentQuestion();
+                        }
+                      }}
+                      placeholder="ለምሳሌ፡ ዋጋው ምን ያህል ይቀንሳል? ካርታ አለው?"
+                      className="flex-1 glass-input rounded-xl px-3 py-2 text-xs text-birr-ink focus:outline-none focus:border-birr-forest"
+                    />
+                    <button
+                      type="button"
+                      onClick={submitQuickAgentQuestion}
+                      className="px-3.5 py-2 rounded-xl bg-birr-ink text-birr-goldBright text-xs font-extrabold shrink-0 cursor-pointer"
+                    >
+                      ላክ
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Prominent Action Buttons */}
+              <div className="pt-1 grid grid-cols-5 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setAskAgentOpen((prev) => !prev)}
+                  className="col-span-2 py-3.5 px-3 rounded-2xl text-xs font-extrabold bg-white/85 hover:bg-white text-birr-ink border border-birr-gold/50 shadow-2xs transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <i className="fa-solid fa-comment-dots text-birr-forest"></i>
+                  <span>ለደላላ ጥያቄ ጠይቅ</span>
+                </button>
+                <button
+                  type="button"
+                  id="detail-buy-btn"
+                  onClick={() => {
+                    const target = activeDetailItem;
+                    closeDetailModal();
+                    openOrderModal(target);
+                  }}
+                  className="col-span-3 py-3.5 px-4 rounded-2xl text-xs sm:text-sm font-extrabold bg-gradient-to-r from-birr-forest to-birr-sage hover:from-birr-ink hover:to-birr-forest text-white shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <i className="fa-solid fa-handshake text-birr-goldBright"></i>
+                  <span>ለመግዛት ጥያቄ ላክ</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 1: DIRECT BUY REQUEST MODAL (ለመግዛት ጠይቅ) */}
+      {selectedItemForOrder && (
+        <div
+          id="order-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="modal-item-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeOrderModal();
+          }}
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-birr-ink/50 backdrop-blur-sm p-0 sm:p-4"
+        >
+          <div className="bg-[#E7F5F9]/92 backdrop-blur-2xl w-full max-w-md rounded-t-3xl sm:rounded-3xl overflow-hidden shadow-2xl border border-birr-gold/45 fade-in">
+            <div className="birr-security-ribbon"></div>
+
+            <div className="p-5">
+              <div className="flex items-start justify-between gap-3 mb-3">
+                <div>
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-birr-forest/15 text-birr-forest border border-birr-forest/20 mb-1">
+                    <i className="fa-solid fa-shield-check"></i> በደላላ የተጠበቀ ግብይት
+                  </span>
+                  <h3
+                    id="modal-item-title"
+                    className="text-lg font-extrabold text-birr-ink leading-snug"
+                  >
+                    {selectedItemForOrder.title}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={closeOrderModal}
+                  aria-label="ዝጋ"
+                  className="w-8 h-8 rounded-full bg-white/80 border border-gray-200 text-birr-ink hover:bg-white flex items-center justify-center shrink-0 cursor-pointer"
+                >
+                  <i className="fa-solid fa-xmark"></i>
+                </button>
+              </div>
+
+              <div className="bg-white/75 backdrop-blur-md border border-birr-gold/35 rounded-2xl p-3.5 mb-4 space-y-2">
+                <div className="flex justify-between text-xs text-birr-ink/80">
+                  <span>የተጠየቀ ዋጋ፦</span>
+                  <span id="modal-item-price" className="font-extrabold text-birr-forest text-sm">
+                    {formatBirr(selectedItemForOrder.price)}
+                  </span>
+                </div>
+                <div className="flex justify-between text-xs text-birr-ink/80">
+                  <span>የደላላ አገልግሎት ክፍያ (2%)፦</span>
+                  <span id="modal-agent-fee" className="font-extrabold text-amber-800">
+                    {formatBirr(Math.round(selectedItemForOrder.price * 0.02))}
+                  </span>
+                </div>
+                <div className="border-t border-birr-ink/10 pt-2 flex items-start gap-2 text-[11px] text-birr-ink/75">
+                  <i className="fa-solid fa-lock text-birr-forest mt-0.5"></i>
+                  <span>
+                    ስልክ ቁጥርዎ ለሻጩ በቀጥታ አይሰጥም። ደላላው ዕቃውን ካረጋገጠ በኋላ በአካል እንዲገናኙ ያደርጋል።
+                  </span>
+                </div>
+              </div>
+
+              <form onSubmit={submitBuyerOrder} className="space-y-3">
+                <div>
+                  <label htmlFor="buyer-name" className="block text-xs font-bold text-birr-ink mb-1">
+                    የእርስዎ ስም (ለደላላው ብቻ የሚታይ) *
+                  </label>
+                  <input
+                    type="text"
+                    id="buyer-name"
+                    required
+                    value={buyerName}
+                    onChange={(e) => setBuyerName(e.target.value)}
+                    className="w-full glass-input rounded-xl px-3.5 py-2.5 text-sm text-birr-ink focus:outline-none focus:border-birr-forest"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="buyer-phone"
+                    className="block text-xs font-bold text-birr-ink mb-1"
+                  >
+                    ስልክ ቁጥር (ሚስጥራዊነቱ የተጠበቀ) *
+                  </label>
+                  <input
+                    type="tel"
+                    id="buyer-phone"
+                    required
+                    value={buyerPhone}
+                    onChange={(e) => setBuyerPhone(e.target.value)}
+                    className="w-full glass-input rounded-xl px-3.5 py-2.5 text-sm text-birr-ink focus:outline-none focus:border-birr-forest"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="buyer-note" className="block text-xs font-bold text-birr-ink mb-1">
+                    ለደላላው የሚላክ መልዕክት / የመጎብኛ ቀን
+                  </label>
+                  <input
+                    type="text"
+                    id="buyer-note"
+                    value={buyerNote}
+                    onChange={(e) => setBuyerNote(e.target.value)}
+                    placeholder="ለምሳሌ፡ ነገ ጠዋት በአካል ማየት እፈልጋለሁ"
+                    className="w-full glass-input rounded-xl px-3.5 py-2.5 text-sm text-birr-ink focus:outline-none focus:border-birr-forest"
+                  />
+                </div>
+
+                <div className="pt-1 flex gap-2.5">
+                  <button
+                    type="button"
+                    onClick={closeOrderModal}
+                    className="w-1/3 py-3 rounded-xl text-sm font-bold bg-white/80 border border-gray-200 text-birr-ink hover:bg-white transition-all cursor-pointer"
+                  >
+                    ይቅር
+                  </button>
+                  <button
+                    type="submit"
+                    className="w-2/3 py-3 rounded-xl text-sm font-extrabold bg-gradient-to-r from-birr-forest to-birr-sage hover:from-birr-ink hover:to-birr-forest text-white shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <i className="fa-solid fa-check-circle text-birr-goldBright"></i>
+                    <span>ጥያቄውን ለደላላ ላክ</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 2: CLEAN BUYER WISHLIST MODAL ("ፍላጎት ማስቀመጫ") */}
+      {wishlistModalOpen && (
+        <div
+          id="wishlist-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="wishlist-modal-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeWishlistModal();
+          }}
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-birr-ink/50 backdrop-blur-sm p-0 sm:p-4"
+        >
+          <div className="bg-[#E7F5F9]/92 backdrop-blur-2xl w-full max-w-md rounded-t-3xl sm:rounded-3xl overflow-hidden shadow-2xl border border-birr-gold/50 fade-in">
+            <div className="birr-security-ribbon"></div>
+
+            <div className="p-5">
+              <div className="flex items-start justify-between gap-3 mb-3">
+                <div>
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-birr-gold/25 text-birr-ink border border-birr-gold/45 mb-1">
+                    <i className="fa-solid fa-wand-magic-sparkles text-birr-forest"></i> ፍላጎት ማስቀመጫ
+                  </span>
+                  <h3
+                    id="wishlist-modal-title"
+                    className="text-lg font-extrabold text-birr-ink leading-snug"
+                  >
+                    የሚፈልጉትን ዕቃ ለደላሎች ይንገሩ
+                  </h3>
+                  <p className="text-xs text-birr-ink/75 mt-0.5">
+                    ገበያ ውስጥ ያጡትን ዕቃ እዚህ ያስቀምጡ፤ ደላሎች ሲያገኙ ያሳውቁዎታል።
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={closeWishlistModal}
+                  aria-label="ዝጋ"
+                  className="w-8 h-8 rounded-full bg-white/80 border border-gray-200 text-birr-ink hover:bg-white flex items-center justify-center shrink-0 cursor-pointer"
+                >
+                  <i className="fa-solid fa-xmark"></i>
+                </button>
+              </div>
+
+              <form onSubmit={submitBuyerWish} className="space-y-3">
+                <div>
+                  <label
+                    htmlFor="wish-category"
+                    className="block text-xs font-bold text-birr-ink mb-1"
+                  >
+                    ምድብ *
+                  </label>
+                  <select
+                    id="wish-category"
+                    value={wishCategory}
+                    onChange={(e) => setWishCategory(e.target.value as ItemCategory)}
+                    className="w-full glass-input rounded-xl px-3.5 py-2.5 text-sm text-birr-ink focus:outline-none focus:border-birr-forest"
+                  >
+                    {ITEM_CATEGORIES.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="wish-description"
+                    className="block text-xs font-bold text-birr-ink mb-1"
+                  >
+                    ምን ይፈልጋሉ? *
+                  </label>
+                  <input
+                    type="text"
+                    id="wish-description"
+                    required
+                    value={wishDescription}
+                    onChange={(e) => setWishDescription(e.target.value)}
+                    placeholder="ለምሳሌ፦ ባለ 2 ክፍል ቤት ወይም ባጃጅ"
+                    className="w-full glass-input rounded-xl px-3.5 py-2.5 text-sm text-birr-ink focus:outline-none focus:border-birr-forest"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="wish-budget"
+                    className="block text-xs font-bold text-birr-ink mb-1"
+                  >
+                    የበጀት ግምት (በብር) *
+                  </label>
+                  <input
+                    type="number"
+                    id="wish-budget"
+                    required
+                    min={1}
+                    value={wishBudget}
+                    onChange={(e) => setWishBudget(e.target.value)}
+                    placeholder="ለምሳሌ፡ 450000"
+                    className="w-full glass-input rounded-xl px-3.5 py-2.5 text-sm text-birr-ink focus:outline-none focus:border-birr-forest"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="wish-note" className="block text-xs font-bold text-birr-ink mb-1">
+                    ተጨማሪ ማስታወሻ (አማራጭ)
+                  </label>
+                  <input
+                    type="text"
+                    id="wish-note"
+                    value={wishNote}
+                    onChange={(e) => setWishNote(e.target.value)}
+                    placeholder="ለምሳሌ፡ አለታ ወንዶ መሀል ከተማ አካባቢ ቢሆን ይመረጣል"
+                    className="w-full glass-input rounded-xl px-3.5 py-2.5 text-sm text-birr-ink focus:outline-none focus:border-birr-forest"
+                  />
+                </div>
+
+                <div className="pt-1 flex gap-2.5">
+                  <button
+                    type="button"
+                    onClick={closeWishlistModal}
+                    className="w-1/3 py-3 rounded-xl text-sm font-bold bg-white/80 border border-gray-200 text-birr-ink hover:bg-white transition-all cursor-pointer"
+                  >
+                    ይቅር
+                  </button>
+                  <button
+                    type="submit"
+                    className="w-2/3 py-3 rounded-xl text-sm font-extrabold bg-gradient-to-r from-birr-ink to-birr-forest text-white shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <i className="fa-solid fa-paper-plane text-birr-goldBright"></i>
+                    <span>ፍላጎቴን አስቀምጥ</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 3: AGENT-ONLY ACCESS / LOGIN GATE */}
+      {agentModalOpen && (
+        <div
+          id="agent-auth-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="agent-auth-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeAgentAccessModal();
+          }}
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-birr-ink/55 backdrop-blur-sm p-0 sm:p-4"
+        >
+          <div className="bg-[#E7F5F9]/92 backdrop-blur-2xl w-full max-w-md rounded-t-3xl sm:rounded-3xl overflow-hidden shadow-2xl border border-birr-gold/50 fade-in">
+            <div className="birr-security-ribbon"></div>
+
+            <div className="p-5">
+              <div className="flex items-start justify-between gap-3 mb-3">
+                <div>
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-birr-forest/15 text-birr-forest border border-birr-forest/25 mb-1">
+                    <i className="fa-solid fa-shield-halved"></i> ለደላላ ብቻ
+                  </span>
+                  <h3
+                    id="agent-auth-title"
+                    className="text-lg font-extrabold text-birr-ink leading-snug"
+                  >
+                    {agentConfigured ? 'የደላላ መግቢያ' : 'የደላላ መለያ ይፍጠሩ'}
+                  </h3>
+                  <p className="text-xs text-birr-ink/75 mt-0.5">
+                    {agentConfigured
+                      ? 'የደላላ ክፍሉን ለመክፈት የግል የሚስጥር ኮድዎን ያስገቡ።'
+                      : 'ይህ ክፍል ለተረጋገጡ ደላሎች ብቻ የተዘጋጀ ነው። ለመጀመር የግል ኮድዎን ያዘጋጁ።'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={closeAgentAccessModal}
+                  aria-label="ዝጋ"
+                  className="w-8 h-8 rounded-full bg-white/80 border border-gray-200 text-birr-ink hover:bg-white flex items-center justify-center shrink-0 cursor-pointer"
+                >
+                  <i className="fa-solid fa-xmark"></i>
+                </button>
+              </div>
+
+              <form onSubmit={handleAgentAuthSubmit} className="space-y-3">
+                  {!agentConfigured && (
+                    <div>
+                      <label
+                        htmlFor="agent-label-input"
+                        className="block text-xs font-bold text-birr-ink mb-1"
+                      >
+                        የደላላ መለያ ስም *
+                      </label>
+                      <input
+                        type="text"
+                        id="agent-label-input"
+                        required
+                        value={agentInputLabel}
+                        onChange={(e) => setAgentInputLabel(e.target.value)}
+                        placeholder="ለምሳሌ፡ AW-04"
+                        className="w-full glass-input rounded-xl px-3.5 py-2.5 text-sm text-birr-ink focus:outline-none focus:border-birr-forest"
+                      />
+                    </div>
+                  )}
+
+                  <div>
+                    <label
+                      htmlFor="agent-code-input"
+                      className="block text-xs font-bold text-birr-ink mb-1"
+                    >
+                      የሚስጥር ኮድ {agentConfigured ? '*' : '(ቢያንስ 4 ቁጥር/ፊደል) *'}
+                    </label>
+                    <div className="relative">
+                      <input
+                        type={showAgentCode ? 'text' : 'password'}
+                        id="agent-code-input"
+                        required
+                        autoFocus
+                        autoComplete={agentConfigured ? 'current-password' : 'new-password'}
+                        value={agentInputCode}
+                        onChange={(e) => setAgentInputCode(e.target.value)}
+                        placeholder="••••"
+                        className="w-full glass-input rounded-xl pl-3.5 pr-10 py-2.5 text-sm text-birr-ink focus:outline-none focus:border-birr-forest"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowAgentCode((prev) => !prev)}
+                        aria-label={showAgentCode ? 'ኮዱን ደብቅ' : 'ኮዱን አሳይ'}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-birr-ink/55 hover:text-birr-ink p-1 cursor-pointer"
+                      >
+                        <i className={`fa-solid ${showAgentCode ? 'fa-eye-slash' : 'fa-eye'} text-xs`}></i>
+                      </button>
+                    </div>
+                  </div>
+
+                  {!agentConfigured && (
+                    <div>
+                      <label
+                        htmlFor="agent-code-confirm"
+                        className="block text-xs font-bold text-birr-ink mb-1"
+                      >
+                        የሚስጥር ኮዱን ያረጋግጡ *
+                      </label>
+                      <input
+                        type={showAgentCode ? 'text' : 'password'}
+                        id="agent-code-confirm"
+                        required
+                        autoComplete="new-password"
+                        value={agentInputConfirmCode}
+                        onChange={(e) => setAgentInputConfirmCode(e.target.value)}
+                        placeholder="••••"
+                        className="w-full glass-input rounded-xl px-3.5 py-2.5 text-sm text-birr-ink focus:outline-none focus:border-birr-forest"
+                      />
+                    </div>
+                  )}
+
+                  {agentAuthError && (
+                    <p className="text-xs font-bold text-birr-crimson bg-birr-crimson/10 border border-birr-crimson/25 rounded-xl px-3 py-2">
+                      {agentAuthError}
+                    </p>
+                  )}
+
+                  <div className="pt-1 flex gap-2.5">
+                    <button
+                      type="button"
+                      onClick={closeAgentAccessModal}
+                      className="w-1/3 py-3 rounded-xl text-sm font-bold bg-white/80 border border-gray-200 text-birr-ink hover:bg-white transition-all cursor-pointer"
+                    >
+                      ይቅር
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={isAgentSubmitting}
+                      className="w-2/3 py-3 rounded-xl text-sm font-extrabold bg-gradient-to-r from-birr-ink to-birr-forest text-white shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
+                    >
+                      <i
+                        className={`fa-solid ${isAgentSubmitting ? 'fa-spinner fa-spin' : 'fa-key'} text-birr-goldBright`}
+                      ></i>
+                      <span>
+                        {isAgentSubmitting
+                          ? 'በመስራት ላይ...'
+                          : agentConfigured
+                            ? 'ግባ'
+                            : 'አስቀምጥና ግባ'}
+                      </span>
+                    </button>
+                  </div>
+                </form>
+            </div>
+          </div>
+        </div>
+      )}
+      <OfflineIndicator />
+    </div>
+  );
+}
