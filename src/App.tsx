@@ -513,6 +513,12 @@ export default function App() {
           setAgentAuthError('የመሳሪያዎ መለያ አልተላከም። እባክዎ ገጹን አድሰው (Refresh) እንደገና ይሞክሩ።');
           return;
         }
+        if (res.status === 404 || res.status === 405) {
+          setAgentAuthError(
+            'ይህ አድራሻ የሰርቨር/ዳታቤዝ ግንኙነት የለውም (ለምሳሌ የቨርሴል ስታቲክ ገጽ)። እባክዎ አፑን ከ AI Studio ዋና ሊንክ ይክፈቱ።',
+          );
+          return;
+        }
         if (!res.ok) {
           setAgentAuthError('የደላላ መለያውን አገልጋዩ ላይ ማስቀመጥ አልተቻለም። እባክዎ ትንሽ ቆይተው እንደገና ይሞክሩ።');
           return;
