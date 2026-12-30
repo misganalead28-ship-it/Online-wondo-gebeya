@@ -1,0 +1,139 @@
+rules_version = '2';
+
+// Aleta Wondo Online Market — Firestore Security Rules
+// Project: aleta-wondo-online-market
+// Note: Designed for direct zero-login (anonymous guest device ID) access on Vercel.
+// Paste & publish these rules in Firebase Console -> Firestore Database -> Rules.
+// For stronger privacy of buyer/seller phones in large-scale public production,
+// consider enabling Firebase Auth (anonymous or Google) and restricting reads by UID.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isValidCategory(cat) {
+      return cat in ['ቤት', 'ተሽከርካሪ', 'ያገለገሉ ዕቃዎች', 'ሌሎች'];
+    }
+
+    function isShortString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isPositiveInt(val) {
+      return val is int && val >= 1 && val <= 100000000000;
+    }
+
+    function hasExactKeys(data, keys) {
+      return data.keys().hasAll(keys) && data.keys().hasOnly(keys);
+    }
+
+    // Startup connectivity check document
+    match /test/connection {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Public listings feed (never includes sellerPhone)
+    match /listings/{listingId} {
+      allow read: if true;
+      allow create: if hasExactKeys(request.resource.data, [
+          'numericId', 'ownerGuestId', 'title', 'price', 'category',
+          'location', 'emoji', 'condition', 'specs', 'description',
+          'sellerCode', 'createdAt'
+        ])
+        && request.resource.data.numericId is int
+        && isShortString(request.resource.data.ownerGuestId, 8, 64)
+        && isShortString(request.resource.data.title, 1, 120)
+        && isPositiveInt(request.resource.data.price)
+        && isValidCategory(request.resource.data.category)
+        && isShortString(request.resource.data.location, 0, 60)
+        && isShortString(request.resource.data.emoji, 1, 12)
+        && isShortString(request.resource.data.condition, 1, 100)
+        && isShortString(request.resource.data.specs, 1, 140)
+        && isShortString(request.resource.data.description, 1, 1000)
+        && isShortString(request.resource.data.sellerCode, 1, 60)
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // Private seller contact numbers (write-only from public clients)
+    match /listing_contacts/{listingId} {
+      allow create: if hasExactKeys(request.resource.data, [
+          'ownerGuestId', 'sellerPhone', 'createdAt'
+        ])
+        && isShortString(request.resource.data.ownerGuestId, 8, 64)
+        && isShortString(request.resource.data.sellerPhone, 0, 30)
+        && request.resource.data.createdAt == request.time;
+      allow read, update, delete: if false;
+    }
+
+    // Buyer direct orders & inquiries
+    match /orders/{orderCode} {
+      allow read: if true;
+      allow create: if hasExactKeys(request.resource.data, [
+          'orderCode', 'buyerGuestId', 'itemId', 'itemTitle', 'price',
+          'commission', 'location', 'buyerName', 'buyerPhone', 'note',
+          'status', 'createdAt'
+        ])
+        && request.resource.data.orderCode == orderCode
+        && isShortString(request.resource.data.orderCode, 4, 32)
+        && isShortString(request.resource.data.buyerGuestId, 8, 64)
+        && request.resource.data.itemId is int
+        && isShortString(request.resource.data.itemTitle, 1, 120)
+        && isPositiveInt(request.resource.data.price)
+        && request.resource.data.commission is int
+        && request.resource.data.commission >= 0
+        && isShortString(request.resource.data.location, 0, 60)
+        && isShortString(request.resource.data.buyerName, 1, 80)
+        && isShortString(request.resource.data.buyerPhone, 1, 30)
+        && isShortString(request.resource.data.note, 0, 500)
+        && request.resource.data.status == 'pending'
+        && request.resource.data.createdAt == request.time;
+      allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && resource.data.status == 'pending'
+        && request.resource.data.status == 'verified';
+      allow delete: if false;
+    }
+
+    // Buyer wishes
+    match /buyer_wishes/{wishCode} {
+      allow read: if true;
+      allow create: if hasExactKeys(request.resource.data, [
+          'wishCode', 'buyerGuestId', 'category', 'description', 'budget',
+          'note', 'buyerName', 'buyerPhone', 'status', 'agentReply', 'createdAt'
+        ])
+        && request.resource.data.wishCode == wishCode
+        && isShortString(request.resource.data.wishCode, 4, 32)
+        && isShortString(request.resource.data.buyerGuestId, 8, 64)
+        && isValidCategory(request.resource.data.category)
+        && isShortString(request.resource.data.description, 1, 240)
+        && isPositiveInt(request.resource.data.budget)
+        && isShortString(request.resource.data.note, 0, 400)
+        && isShortString(request.resource.data.buyerName, 1, 80)
+        && isShortString(request.resource.data.buyerPhone, 1, 30)
+        && request.resource.data.status == 'pending'
+        && request.resource.data.agentReply == ''
+        && request.resource.data.createdAt == request.time;
+      allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'agentReply'])
+        && resource.data.status == 'pending'
+        && request.resource.data.status == 'matched'
+        && isShortString(request.resource.data.agentReply, 1, 400);
+      allow delete: if false;
+    }
+
+    // Broker passcode config (create once per guest device, hashed with PBKDF2-SHA256)
+    match /brokers/{guestId} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if hasExactKeys(request.resource.data, [
+          'ownerGuestId', 'label', 'passcodeHash', 'salt', 'createdAt'
+        ])
+        && request.resource.data.ownerGuestId == guestId
+        && isShortString(request.resource.data.ownerGuestId, 8, 64)
+        && isShortString(request.resource.data.label, 1, 24)
+        && isShortString(request.resource.data.passcodeHash, 32, 256)
+        && isShortString(request.resource.data.salt, 16, 128)
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}

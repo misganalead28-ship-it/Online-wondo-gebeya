@@ -1,0 +1,153 @@
+{
+  "entities": {
+    "Listing": {
+      "title": "Listing",
+      "description": "Public marketplace item listing (never contains sellerPhone).",
+      "type": "object",
+      "properties": {
+        "numericId": { "type": "integer", "description": "Unique numeric item ID." },
+        "ownerGuestId": { "type": "string", "minLength": 8, "maxLength": 64 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "price": { "type": "integer", "description": "Price in ETB (>= 1)." },
+        "category": {
+          "type": "string",
+          "enum": ["ቤት", "ተሽከርካሪ", "ያገለገሉ ዕቃዎች", "ሌሎች"]
+        },
+        "location": { "type": "string", "maxLength": 60 },
+        "emoji": { "type": "string", "maxLength": 12 },
+        "condition": { "type": "string", "maxLength": 100 },
+        "specs": { "type": "string", "maxLength": 140 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "sellerCode": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "numericId",
+        "ownerGuestId",
+        "title",
+        "price",
+        "category",
+        "location",
+        "emoji",
+        "condition",
+        "specs",
+        "description",
+        "sellerCode",
+        "createdAt"
+      ]
+    },
+    "ListingContact": {
+      "title": "ListingContact",
+      "description": "Private seller phone contact separated from public listings.",
+      "type": "object",
+      "properties": {
+        "ownerGuestId": { "type": "string", "minLength": 8, "maxLength": 64 },
+        "sellerPhone": { "type": "string", "maxLength": 30 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerGuestId", "sellerPhone", "createdAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Buyer direct buy request or quick broker inquiry.",
+      "type": "object",
+      "properties": {
+        "orderCode": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "buyerGuestId": { "type": "string", "minLength": 8, "maxLength": 64 },
+        "itemId": { "type": "integer" },
+        "itemTitle": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "price": { "type": "integer" },
+        "commission": { "type": "integer" },
+        "location": { "type": "string", "maxLength": 60 },
+        "buyerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "buyerPhone": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "note": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["pending", "verified"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "orderCode",
+        "buyerGuestId",
+        "itemId",
+        "itemTitle",
+        "price",
+        "commission",
+        "location",
+        "buyerName",
+        "buyerPhone",
+        "note",
+        "status",
+        "createdAt"
+      ]
+    },
+    "BuyerWish": {
+      "title": "BuyerWish",
+      "description": "Buyer request for an item not yet available on the market.",
+      "type": "object",
+      "properties": {
+        "wishCode": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "buyerGuestId": { "type": "string", "minLength": 8, "maxLength": 64 },
+        "category": {
+          "type": "string",
+          "enum": ["ቤት", "ተሽከርካሪ", "ያገለገሉ ዕቃዎች", "ሌሎች"]
+        },
+        "description": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "budget": { "type": "integer" },
+        "note": { "type": "string", "maxLength": 400 },
+        "buyerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "buyerPhone": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "status": { "type": "string", "enum": ["pending", "matched"] },
+        "agentReply": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "wishCode",
+        "buyerGuestId",
+        "category",
+        "description",
+        "budget",
+        "note",
+        "buyerName",
+        "buyerPhone",
+        "status",
+        "agentReply",
+        "createdAt"
+      ]
+    },
+    "BrokerConfig": {
+      "title": "BrokerConfig",
+      "description": "Hashed passcode configuration for a broker device.",
+      "type": "object",
+      "properties": {
+        "ownerGuestId": { "type": "string", "minLength": 8, "maxLength": 64 },
+        "label": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "passcodeHash": { "type": "string", "minLength": 32, "maxLength": 256 },
+        "salt": { "type": "string", "minLength": 16, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerGuestId", "label", "passcodeHash", "salt", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/listings/{listingId}": {
+      "schema": { "$ref": "#/entities/Listing" },
+      "description": "Public catalog of marketplace listings without seller phone numbers."
+    },
+    "/listing_contacts/{listingId}": {
+      "schema": { "$ref": "#/entities/ListingContact" },
+      "description": "Seller phone numbers stored separately from public listings."
+    },
+    "/orders/{orderCode}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Direct buyer orders and quick inquiries."
+    },
+    "/buyer_wishes/{wishCode}": {
+      "schema": { "$ref": "#/entities/BuyerWish" },
+      "description": "Buyer wishlist requests."
+    },
+    "/brokers/{guestId}": {
+      "schema": { "$ref": "#/entities/BrokerConfig" },
+      "description": "Salted PBKDF2-SHA256 passcode hash per broker device."
+    }
+  }
+}

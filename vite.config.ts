@@ -27,6 +27,7 @@ export default defineConfig(() => {
           cleanupOutdatedCaches: true,
           skipWaiting: true,
           clientsClaim: true,
+          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,jpg,jpeg,svg,webp,woff,woff2,json}'],
           navigateFallbackDenylist: [/^\/api\//, /^\/manifest\.(json|webmanifest)$/, /^\/sw\.js$/],
           runtimeCaching: [
@@ -34,7 +35,7 @@ export default defineConfig(() => {
               urlPattern: /\/api\/listings(\?.*)?$/i,
               handler: 'NetworkFirst',
               options: {
-                cacheName: 'public-listings-cache-v2',
+                cacheName: 'public-listings-cache-v3',
                 networkTimeoutSeconds: 4,
                 expiration: {
                   maxEntries: 5,

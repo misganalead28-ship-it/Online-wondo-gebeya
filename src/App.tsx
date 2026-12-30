@@ -10,7 +10,24 @@ import {
   ITEM_CATEGORIES,
   formatBirr,
 } from './data';
-import { authFetch, optionalAuthFetch } from './lib/firebase';
+import {
+  createListingInFirestore,
+  createOrderInFirestore,
+  createWishInFirestore,
+  fetchBrokerQueue,
+  fetchBrokerStatus,
+  fetchBuyerOrders,
+  fetchBuyerWishes,
+  fetchListings,
+  getAmharicFirestoreError,
+  isAlreadyConfiguredError,
+  isBrokerNotFoundError,
+  isInvalidPasscodeError,
+  matchWishInFirestore,
+  setupBrokerAccount,
+  verifyBrokerPasscode,
+  verifyOrderInFirestore,
+} from './lib/firestore-service';
 import type {
   AgentSubTab,
   BottomTab,
@@ -30,7 +47,7 @@ export default function App() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [buyerWishes, setBuyerWishes] = useState<BuyerWish[]>([]);
 
-  // Agent queue loaded from Cloud SQL only when unlocked with verified passcode
+  // Broker queue loaded from Firebase Firestore only when unlocked with verified passcode
   const [agentOrders, setAgentOrders] = useState<Order[]>([]);
   const [agentWishes, setAgentWishes] = useState<BuyerWish[]>([]);
 
@@ -77,10 +94,9 @@ export default function App() {
   });
   const toastTimerRef = useRef<number | null>(null);
 
-  // Agent-only access state (locked by default; verified server-side against Cloud SQL)
+  // Broker-only access state (locked by default; passcode hashed & verified against Firestore)
   const [agentConfigured, setAgentConfigured] = useState<boolean>(false);
   const [agentLabel, setAgentLabel] = useState<string | null>(null);
-  const [agentSessionCode, setAgentSessionCode] = useState<string>('');
   const [isAgentUnlocked, setIsAgentUnlocked] = useState(false);
   const [agentModalOpen, setAgentModalOpen] = useState(false);
   const [agentInputLabel, setAgentInputLabel] = useState('AW-04');
@@ -94,10 +110,8 @@ export default function App() {
     setListingsLoading(true);
     setListingsError(false);
     try {
-      const res = await optionalAuthFetch('/api/listings');
-      if (!res.ok) throw new Error('Failed to load listings');
-      const data = (await res.json()) as { listings: Listing[] };
-      setListings(Array.isArray(data.listings) ? data.listings : []);
+      const rows = await fetchListings();
+      setListings(rows);
     } catch (error) {
       console.error('Error loading listings:', error);
       setListingsError(true);
@@ -107,27 +121,20 @@ export default function App() {
   }, []);
 
   const loadUserData = useCallback(async () => {
-    try {
-      const [ordersRes, wishesRes, agentStatusRes] = await Promise.all([
-        authFetch('/api/orders'),
-        authFetch('/api/wishes'),
-        authFetch('/api/agent/status'),
-      ]);
-      if (ordersRes.ok) {
-        const data = (await ordersRes.json()) as { orders: Order[] };
-        setOrders(Array.isArray(data.orders) ? data.orders : []);
-      }
-      if (wishesRes.ok) {
-        const data = (await wishesRes.json()) as { wishes: BuyerWish[] };
-        setBuyerWishes(Array.isArray(data.wishes) ? data.wishes : []);
-      }
-      if (agentStatusRes.ok) {
-        const data = (await agentStatusRes.json()) as { configured: boolean; label: string | null };
-        setAgentConfigured(Boolean(data.configured));
-        setAgentLabel(data.label ?? null);
-      }
-    } catch (error) {
-      console.error('Error loading user records:', error);
+    const [ordersResult, wishesResult, statusResult] = await Promise.allSettled([
+      fetchBuyerOrders(),
+      fetchBuyerWishes(),
+      fetchBrokerStatus(),
+    ]);
+    if (ordersResult.status === 'fulfilled') {
+      setOrders(ordersResult.value);
+    }
+    if (wishesResult.status === 'fulfilled') {
+      setBuyerWishes(wishesResult.value);
+    }
+    if (statusResult.status === 'fulfilled') {
+      setAgentConfigured(statusResult.value.configured);
+      setAgentLabel(statusResult.value.label);
     }
   }, []);
 
@@ -232,23 +239,18 @@ export default function App() {
 
     const phone = buyerPhone.trim() || 'በስልክ ያግኙኝ';
     try {
-      const res = await authFetch('/api/orders', {
-        method: 'POST',
-        body: JSON.stringify({
-          itemId: activeDetailItem.id,
-          kind: 'inquiry',
-          buyerName: buyerName.trim() || 'ገዢ',
-          buyerPhone: phone,
-          note: `ጥያቄ ለደላላ፦ ${question}`,
-        }),
+      const created = await createOrderInFirestore({
+        item: activeDetailItem,
+        kind: 'inquiry',
+        buyerName: buyerName.trim() || 'ገዢ',
+        buyerPhone: phone,
+        note: `ጥያቄ ለደላላ፦ ${question}`,
       });
-      if (!res.ok) throw new Error('Request failed');
-      const data = (await res.json()) as { order: Order };
-      setOrders((prev) => [data.order, ...prev]);
+      setOrders((prev) => [created, ...prev]);
       closeDetailModal();
       showToast('ጥያቄዎ ለተረጋገጠ ደላላ ተልኳል!', true);
-    } catch {
-      showToast('ጥያቄዎን መላክ አልተቻለም። እባክዎ እንደገና ይሞክሩ።');
+    } catch (error) {
+      showToast(getAmharicFirestoreError(error, 'ጥያቄዎን መላክ አልተቻለም። እባክዎ እንደገና ይሞክሩ።'));
     }
   }
 
@@ -270,25 +272,20 @@ export default function App() {
     const cleanNote = buyerNote.trim() || 'በአካል ለማየት እና ለመደራደር ዝግጁ ነኝ';
 
     try {
-      const res = await authFetch('/api/orders', {
-        method: 'POST',
-        body: JSON.stringify({
-          itemId: selectedItemForOrder.id,
-          kind: 'order',
-          buyerName: cleanName,
-          buyerPhone: cleanPhone,
-          note: cleanNote,
-        }),
+      const created = await createOrderInFirestore({
+        item: selectedItemForOrder,
+        kind: 'order',
+        buyerName: cleanName,
+        buyerPhone: cleanPhone,
+        note: cleanNote,
       });
-      if (!res.ok) throw new Error('Order failed');
-      const data = (await res.json()) as { order: Order };
-      setOrders((prev) => [data.order, ...prev]);
+      setOrders((prev) => [created, ...prev]);
       setSelectedItemForOrder(null);
       setBuyerNote('');
       showToast('የግዢ ጥያቄዎ ለደላላው ተልኳል!');
       setCurrentBottomTab('orders');
-    } catch {
-      showToast('የግዢ ጥያቄዎን መላክ አልተቻለም። እባክዎ እንደገና ይሞክሩ።');
+    } catch (error) {
+      showToast(getAmharicFirestoreError(error, 'የግዢ ጥያቄዎን መላክ አልተቻለም። እባክዎ እንደገና ይሞክሩ።'));
     }
   }
 
@@ -311,28 +308,23 @@ export default function App() {
     if (!wishDescription.trim() || Number.isNaN(parsedBudget) || parsedBudget < 1) return;
 
     try {
-      const res = await authFetch('/api/wishes', {
-        method: 'POST',
-        body: JSON.stringify({
-          category: wishCategory,
-          description: wishDescription.trim(),
-          budget: parsedBudget,
-          note: wishNote.trim(),
-          buyerName: buyerName.trim() || 'ገዢ',
-          buyerPhone: buyerPhone.trim() || 'በስልክ ያግኙኝ',
-        }),
+      const created = await createWishInFirestore({
+        category: wishCategory,
+        description: wishDescription.trim(),
+        budget: parsedBudget,
+        note: wishNote.trim(),
+        buyerName: buyerName.trim() || 'ገዢ',
+        buyerPhone: buyerPhone.trim() || 'በስልክ ያግኙኝ',
       });
-      if (!res.ok) throw new Error('Wish failed');
-      const data = (await res.json()) as { wish: BuyerWish };
-      setBuyerWishes((prev) => [data.wish, ...prev]);
+      setBuyerWishes((prev) => [created, ...prev]);
       setWishlistModalOpen(false);
       setWishDescription('');
       setWishBudget('');
       setWishNote('');
       showToast('ፍላጎትዎ ተመዝግቧል! ደላሎች አፈላልገው ያሳውቁዎታል።', true);
       setCurrentBottomTab('orders');
-    } catch {
-      showToast('ፍላጎትዎን ማስቀመጥ አልተቻለም። እባክዎ እንደገና ይሞክሩ።');
+    } catch (error) {
+      showToast(getAmharicFirestoreError(error, 'ፍላጎትዎን ማስቀመጥ አልተቻለም። እባክዎ እንደገና ይሞክሩ።'));
     }
   }
 
@@ -343,20 +335,15 @@ export default function App() {
     if (!itemTitle.trim() || Number.isNaN(parsedPrice) || parsedPrice < 1) return;
 
     try {
-      const res = await authFetch('/api/listings', {
-        method: 'POST',
-        body: JSON.stringify({
-          category: itemCategory,
-          price: parsedPrice,
-          title: itemTitle.trim(),
-          location: itemLocation.trim(),
-          sellerPhone: sellerPhone.trim(),
-          description: itemDesc.trim(),
-        }),
+      const created = await createListingInFirestore({
+        category: itemCategory,
+        price: parsedPrice,
+        title: itemTitle.trim(),
+        location: itemLocation.trim(),
+        sellerPhone: sellerPhone.trim(),
+        description: itemDesc.trim(),
       });
-      if (!res.ok) throw new Error('Listing failed');
-      const data = (await res.json()) as { listing: Listing };
-      setListings((prev) => [data.listing, ...prev]);
+      setListings((prev) => [created, ...prev]);
       setItemCategory('ቤት');
       setItemPrice('');
       setItemTitle('');
@@ -364,71 +351,56 @@ export default function App() {
       setSellerPhone('');
       setItemDesc('');
       showToast('ዕቃዎ በተሳካ ሁኔታ ገበያ ላይ ወጥቷል!');
-    } catch {
-      showToast('ዕቃዎን መለጠፍ አልተቻለም። እባክዎ እንደገና ይሞክሩ።');
-    }
-  }
-
-  async function loadAgentQueue(passcode: string) {
-    try {
-      const res = await authFetch('/api/agent/queue', {
-        headers: { 'x-agent-code': passcode },
-      });
-      if (!res.ok) return;
-      const data = (await res.json()) as {
-        orders: Order[];
-        wishes: BuyerWish[];
-        label: string;
-      };
-      setAgentOrders(Array.isArray(data.orders) ? data.orders : []);
-      setAgentWishes(Array.isArray(data.wishes) ? data.wishes : []);
-      if (data.label) setAgentLabel(data.label);
     } catch (error) {
-      console.error('Error loading agent queue:', error);
+      showToast(getAmharicFirestoreError(error, 'ዕቃዎን መለጠፍ አልተቻለም። እባክዎ እንደገና ይሞክሩ።'));
     }
   }
 
-  // Agent handlers
-  async function approveDealByAgent(orderId: string) {
-    if (!agentSessionCode) return;
+  async function loadAgentQueue() {
     try {
-      const res = await authFetch(`/api/agent/orders/${encodeURIComponent(orderId)}/verify`, {
-        method: 'PATCH',
-        headers: { 'x-agent-code': agentSessionCode },
-      });
-      if (!res.ok) throw new Error('Verify failed');
-      const data = (await res.json()) as { order: Order };
+      const data = await fetchBrokerQueue();
+      setAgentOrders(data.orders);
+      setAgentWishes(data.wishes);
+    } catch (error) {
+      console.error('Error loading broker queue:', error);
+      showToast(getAmharicFirestoreError(error, 'የደላላ መረጃዎችን ማምጣት አልተቻለም።'));
+    }
+  }
+
+  // Broker handlers
+  async function approveDealByAgent(orderId: string) {
+    if (!isAgentUnlocked) return;
+    try {
+      await verifyOrderInFirestore(orderId);
       setAgentOrders((prev) =>
-        prev.map((order) => (order.orderId === orderId ? data.order : order)),
+        prev.map((order) => (order.orderId === orderId ? { ...order, status: 'verified' } : order)),
       );
       setOrders((prev) =>
-        prev.map((order) => (order.orderId === orderId ? data.order : order)),
+        prev.map((order) => (order.orderId === orderId ? { ...order, status: 'verified' } : order)),
       );
       showToast(`ትዕዛዝ #${orderId} ተረጋግጧል! ኮሚሽንዎ ተመዝግቧል።`, true);
-    } catch {
-      showToast('ትዕዛዙን ማረጋገጥ አልተቻለም።');
+    } catch (error) {
+      showToast(getAmharicFirestoreError(error, 'ትዕዛዙን ማረጋገጥ አልተቻለም።'));
     }
   }
 
   async function matchWishByAgent(wishId: string) {
-    if (!agentSessionCode) return;
+    if (!isAgentUnlocked) return;
     try {
-      const res = await authFetch(`/api/agent/wishes/${encodeURIComponent(wishId)}/match`, {
-        method: 'PATCH',
-        headers: { 'x-agent-code': agentSessionCode },
-        body: JSON.stringify({}),
-      });
-      if (!res.ok) throw new Error('Match failed');
-      const data = (await res.json()) as { wish: BuyerWish };
+      const reply = await matchWishInFirestore(wishId);
       setAgentWishes((prev) =>
-        prev.map((wish) => (wish.wishId === wishId ? data.wish : wish)),
+        prev.map((wish) =>
+          wish.wishId === wishId ? { ...wish, status: 'matched', agentReply: reply } : wish,
+        ),
       );
       setBuyerWishes((prev) =>
-        prev.map((wish) => (wish.wishId === wishId ? data.wish : wish)),
+        prev.map((wish) =>
+          wish.wishId === wishId ? { ...wish, status: 'matched', agentReply: reply } : wish,
+        ),
       );
       showToast(`ለፍላጎት #${wishId} ምላሽ ተልኳል! ገዢው እንዲያውቀው ተደርጓል።`, true);
-    } catch {
-      showToast('ምላሽ መላክ አልተቻለም።');
+    } catch (error) {
+      showToast(getAmharicFirestoreError(error, 'ምላሽ መላክ አልተቻለም።'));
     }
   }
 
@@ -441,14 +413,12 @@ export default function App() {
       setAgentInputLabel(agentLabel);
     }
     setAgentModalOpen(true);
-    void authFetch('/api/agent/status')
-      .then(async (res) => {
-        if (!res.ok) return;
-        const data = (await res.json()) as { configured: boolean; label: string | null };
-        setAgentConfigured(Boolean(data.configured));
-        setAgentLabel(data.label ?? null);
-        if (data.label) {
-          setAgentInputLabel(data.label);
+    void fetchBrokerStatus()
+      .then((status) => {
+        setAgentConfigured(status.configured);
+        setAgentLabel(status.label);
+        if (status.label) {
+          setAgentInputLabel(status.label);
         }
       })
       .catch(() => {
@@ -466,7 +436,6 @@ export default function App() {
 
   function lockAgentPortal() {
     setIsAgentUnlocked(false);
-    setAgentSessionCode('');
     setAgentOrders([]);
     setAgentWishes([]);
     setCurrentRole('buyer');
@@ -491,76 +460,48 @@ export default function App() {
           return;
         }
         const cleanLabel = agentInputLabel.trim().replace(/^#/, '') || 'AW-04';
-        const res = await authFetch('/api/agent/setup', {
-          method: 'POST',
-          body: JSON.stringify({ label: cleanLabel, code: trimmedCode }),
+        const created = await setupBrokerAccount({
+          label: cleanLabel,
+          passcode: trimmedCode,
         });
-        if (res.status === 409) {
-          const errData = (await res.json().catch(() => ({}))) as { label?: string };
-          setAgentConfigured(true);
-          if (errData.label) {
-            setAgentLabel(errData.label);
-          }
-          setAgentInputConfirmCode('');
-          setAgentAuthError('የደላላ መለያ ከዚህ በፊት ተፈጥሯል። እባክዎ የሚስጥር ኮድዎን ያስገቡና ይግቡ።');
-          return;
-        }
-        if (res.status === 400) {
-          setAgentAuthError('የሚስጥር ኮዱ ቢያንስ 4 ቁጥር ወይም ፊደል መሆን አለበት።');
-          return;
-        }
-        if (res.status === 401) {
-          setAgentAuthError('የመሳሪያዎ መለያ አልተላከም። እባክዎ ገጹን አድሰው (Refresh) እንደገና ይሞክሩ።');
-          return;
-        }
-        if (res.status === 404 || res.status === 405) {
-          setAgentAuthError(
-            'ይህ አድራሻ የሰርቨር/ዳታቤዝ ግንኙነት የለውም (ለምሳሌ የቨርሴል ስታቲክ ገጽ)። እባክዎ አፑን ከ AI Studio ዋና ሊንክ ይክፈቱ።',
-          );
-          return;
-        }
-        if (!res.ok) {
-          setAgentAuthError('የደላላ መለያውን አገልጋዩ ላይ ማስቀመጥ አልተቻለም። እባክዎ ትንሽ ቆይተው እንደገና ይሞክሩ።');
-          return;
-        }
-        const data = (await res.json()) as { label: string };
         setAgentConfigured(true);
-        setAgentLabel(data.label);
-        setAgentSessionCode(trimmedCode);
+        setAgentLabel(created.label);
         setIsAgentUnlocked(true);
         setCurrentRole('agent');
         closeAgentAccessModal();
-        await loadAgentQueue(trimmedCode);
+        await loadAgentQueue();
         showToast('የደላላ ኮድዎ ተቀምጧል! ወደ ደላላ ክፍል ገብተዋል።', true);
       } else {
-        const res = await authFetch('/api/agent/verify', {
-          method: 'POST',
-          body: JSON.stringify({ code: trimmedCode }),
-        });
-        if (res.status === 404) {
-          setAgentConfigured(false);
-          setAgentAuthError('በዚህ መሳሪያ ላይ የደላላ መለያ አልተገኘም። እባክዎ አዲስ ይፍጠሩ።');
-          return;
-        }
-        if (res.status === 403) {
-          setAgentAuthError('ያስገቡት የሚስጥር ኮድ ትክክል አይደለም።');
-          return;
-        }
-        if (!res.ok) {
-          setAgentAuthError('መግባት አልተቻለም። እባክዎ እንደገና ይሞክሩ።');
-          return;
-        }
-        const data = (await res.json()) as { label: string };
-        setAgentLabel(data.label);
-        setAgentSessionCode(trimmedCode);
+        const verified = await verifyBrokerPasscode(trimmedCode);
+        setAgentLabel(verified.label);
         setIsAgentUnlocked(true);
         setCurrentRole('agent');
         closeAgentAccessModal();
-        await loadAgentQueue(trimmedCode);
+        await loadAgentQueue();
         showToast('ወደ ደላላ ክፍል በተሳካ ሁኔታ ገብተዋል!', true);
       }
-    } catch {
-      setAgentAuthError('የኢንተርኔት ወይም የአገልጋይ ግንኙነት ተቋርጧል። እባክዎ እንደገና ይሞክሩ።');
+    } catch (error) {
+      if (isAlreadyConfiguredError(error)) {
+        setAgentConfigured(true);
+        setAgentInputConfirmCode('');
+        setAgentAuthError('የደላላ መለያ ከዚህ በፊት ተፈጥሯል። እባክዎ የሚስጥር ኮድዎን ያስገቡና ይግቡ።');
+        return;
+      }
+      if (isBrokerNotFoundError(error)) {
+        setAgentConfigured(false);
+        setAgentAuthError('በዚህ መሳሪያ ላይ የደላላ መለያ አልተገኘም። እባክዎ አዲስ ይፍጠሩ።');
+        return;
+      }
+      if (isInvalidPasscodeError(error)) {
+        setAgentAuthError('ያስገቡት የሚስጥር ኮድ ትክክል አይደለም።');
+        return;
+      }
+      setAgentAuthError(
+        getAmharicFirestoreError(
+          error,
+          'የደላላ መለያውን ማስቀመጥ አልተቻለም። እባክዎ ትንሽ ቆይተው እንደገና ይሞክሩ።',
+        ),
+      );
     } finally {
       setIsAgentSubmitting(false);
     }
