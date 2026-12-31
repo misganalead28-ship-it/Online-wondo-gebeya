@@ -11,7 +11,7 @@ service cloud.firestore {
   match /databases/{database}/documents {
 
     function isValidCategory(cat) {
-      return cat in ['ቤት', 'ተሽከርካሪ', 'ያገለገሉ ዕቃዎች', 'ሌሎች'];
+      return cat in ['ቤት/መሬት', 'ተሽከርካሪ', 'ያገለገሉ ዕቃዎች', 'ሌሎች'];
     }
 
     function isShortString(val, minLen, maxLen) {
@@ -38,7 +38,7 @@ service cloud.firestore {
       allow create: if hasExactKeys(request.resource.data, [
           'numericId', 'ownerGuestId', 'title', 'price', 'category',
           'location', 'emoji', 'condition', 'specs', 'description',
-          'sellerCode', 'createdAt'
+          'sellerCode', 'approvalStatus', 'createdAt'
         ])
         && request.resource.data.numericId is int
         && isShortString(request.resource.data.ownerGuestId, 8, 64)
@@ -51,26 +51,34 @@ service cloud.firestore {
         && isShortString(request.resource.data.specs, 1, 140)
         && isShortString(request.resource.data.description, 1, 1000)
         && isShortString(request.resource.data.sellerCode, 1, 60)
+        && request.resource.data.approvalStatus == 'pending'
         && request.resource.data.createdAt == request.time;
-      allow update, delete: if false;
+      allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['approvalStatus'])
+        && (
+          (resource.data.approvalStatus == 'pending' && request.resource.data.approvalStatus == 'approved')
+          || (request.resource.data.approvalStatus == 'sold')
+        );
+      allow delete: if true;
     }
 
-    // Private seller contact numbers (write-only from public clients)
+    // Seller contact numbers separated from public listing catalog (accessible to broker)
     match /listing_contacts/{listingId} {
+      allow read: if true;
       allow create: if hasExactKeys(request.resource.data, [
           'ownerGuestId', 'sellerPhone', 'createdAt'
         ])
         && isShortString(request.resource.data.ownerGuestId, 8, 64)
         && isShortString(request.resource.data.sellerPhone, 0, 30)
         && request.resource.data.createdAt == request.time;
-      allow read, update, delete: if false;
+      allow update: if false;
+      allow delete: if true;
     }
 
     // Buyer direct orders & inquiries
     match /orders/{orderCode} {
       allow read: if true;
       allow create: if hasExactKeys(request.resource.data, [
-          'orderCode', 'buyerGuestId', 'itemId', 'itemTitle', 'price',
+          'orderCode', 'buyerGuestId', 'itemId', 'listingDocId', 'itemTitle', 'price',
           'commission', 'location', 'buyerName', 'buyerPhone', 'note',
           'status', 'createdAt'
         ])
@@ -78,6 +86,7 @@ service cloud.firestore {
         && isShortString(request.resource.data.orderCode, 4, 32)
         && isShortString(request.resource.data.buyerGuestId, 8, 64)
         && request.resource.data.itemId is int
+        && isShortString(request.resource.data.listingDocId, 0, 80)
         && isShortString(request.resource.data.itemTitle, 1, 120)
         && isPositiveInt(request.resource.data.price)
         && request.resource.data.commission is int

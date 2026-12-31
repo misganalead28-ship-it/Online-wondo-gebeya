@@ -1,18 +1,18 @@
 import type { BuyerWish, Category, ItemCategory, Listing, Order } from './types';
 
-export const CATEGORIES: Category[] = ['ሁሉም', 'ቤት', 'ተሽከርካሪ', 'ያገለገሉ ዕቃዎች', 'ሌሎች'];
+export const CATEGORIES: Category[] = ['ሁሉም', 'ቤት/መሬት', 'ተሽከርካሪ', 'ያገለገሉ ዕቃዎች', 'ሌሎች'];
 
-export const ITEM_CATEGORIES: ItemCategory[] = ['ቤት', 'ተሽከርካሪ', 'ያገለገሉ ዕቃዎች', 'ሌሎች'];
+export const ITEM_CATEGORIES: ItemCategory[] = ['ቤት/መሬት', 'ተሽከርካሪ', 'ያገለገሉ ዕቃዎች', 'ሌሎች'];
 
 export const CATEGORY_EMOJIS: Record<ItemCategory, string> = {
-  ቤት: '🏠',
+  'ቤት/መሬት': '🏠',
   ተሽከርካሪ: '🚗',
   'ያገለገሉ ዕቃዎች': '🛋️',
   ሌሎች: '🏪',
 };
 
 export const CATEGORY_GRADIENTS: Record<ItemCategory, string> = {
-  ቤት: 'from-[#0D8A5E] via-[#1FB57F] to-[#D4A434]',
+  'ቤት/መሬት': 'from-[#0D8A5E] via-[#1FB57F] to-[#D4A434]',
   ተሽከርካሪ: 'from-[#D97706] via-[#F0B429] to-[#157347]',
   'ያገለገሉ ዕቃዎች': 'from-[#0891B2] via-[#14B8A6] to-[#1E7F5C]',
   ሌሎች: 'from-[#B91C1C] via-[#D98A2B] to-[#176B45]',
@@ -23,7 +23,7 @@ export const INITIAL_LISTINGS: Listing[] = [
     id: 101,
     title: 'ባለ 3 ክፍል መኖሪያ ቤት',
     price: 2500000,
-    category: 'ቤት',
+    category: 'ቤት/መሬት',
     location: 'መሀል ከተማ',
     emoji: '🏠',
     condition: 'አዲስ የታደሰ • ካርታ ያለው',
@@ -32,6 +32,7 @@ export const INITIAL_LISTINGS: Listing[] = [
       'ሰፊ ግቢ ያለው፣ ውሃና መብራት የተሟላለት፣ በአስፋልት ዳር የሚገኝ ንጹህ ባለ 3 ክፍል መኖሪያ ቤት። ለመኖሪያም ሆነ ለኢንቨስትመንት ተመራጭ።',
     sellerCode: 'ሻጭ #AW-882 (ማንነቱ ስውር)',
     isUserPosted: false,
+    approvalStatus: 'approved',
   },
   {
     id: 102,
@@ -107,7 +108,7 @@ export const INITIAL_LISTINGS: Listing[] = [
     id: 107,
     title: '500 ካ.ሜ ባዶ ቦታ',
     price: 1200000,
-    category: 'ቤት',
+    category: 'ቤት/መሬት',
     location: 'አዲስ ሰፈር',
     emoji: '📐',
     condition: 'ህጋዊ ካርታ ያለው',
@@ -116,6 +117,7 @@ export const INITIAL_LISTINGS: Listing[] = [
       'በፍጥነት እያደገ ባለው አዲስ ሰፈር አካባቢ የሚገኝ 500 ካሬ ሜትር ሜዳማ ቦታ፤ መንገድና መብራት የቀረበለት።',
     sellerCode: 'ሻጭ #AW-512 (ማንነቱ ስውር)',
     isUserPosted: false,
+    approvalStatus: 'approved',
   },
   {
     id: 108,
@@ -152,7 +154,7 @@ export const INITIAL_ORDERS: Order[] = [
 export const INITIAL_BUYER_WISHES: BuyerWish[] = [
   {
     wishId: 'WSH-309',
-    category: 'ቤት',
+    category: 'ቤት/መሬት',
     description: 'ባለ 2 ክፍል የኪራይ ወይም የሚሸጥ ቤት',
     budget: 950000,
     note: 'ሾንኮላ ሰፈር ወይም መሀል ከተማ አካባቢ ቢሆን ይመረጣል',

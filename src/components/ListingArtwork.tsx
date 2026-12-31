@@ -13,14 +13,14 @@ export function ListingArtwork({ item, className = '' }: ListingArtworkProps) {
   const ivoryId = `ivory-${uid}`;
   const title = item.title;
 
-  const isLand = title.includes('ባዶ ቦታ') || (title.includes('ቦታ') && item.category === 'ቤት');
+  const isLand = title.includes('ባዶ ቦታ') || (title.includes('ቦታ') && item.category === 'ቤት/መሬት');
   const isBajaj = title.includes('ባጃጅ');
   const isPhone = title.includes('ስልክ') || title.includes('ሳምሰንግ') || title.includes('አይፎን');
   const isLaptop = title.includes('ላፕቶፕ') || title.includes('ኮምፒውተር');
   const isSofa = title.includes('ሶፋ') || title.includes('ወንበር');
   const isShop = title.includes('ሱቅ') || item.category === 'ሌሎች';
   const isCar = !isBajaj && (title.includes('ቶዮታ') || title.includes('መኪና') || title.includes('ተሽከርካሪ') || item.category === 'ተሽከርካሪ');
-  const isHouse = !isLand && item.category === 'ቤት';
+  const isHouse = !isLand && item.category === 'ቤት/መሬት';
 
   return (
     <svg

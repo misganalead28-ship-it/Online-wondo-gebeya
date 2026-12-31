@@ -11,13 +11,16 @@ interface ListingCardProps {
 }
 
 export function ListingCard({ item, onSelect, onKeyDown }: ListingCardProps) {
+  const isPending = item.approvalStatus === 'pending';
   return (
     <article
       role="button"
       tabIndex={0}
       onClick={() => onSelect(item)}
       onKeyDown={(e) => onKeyDown(e, item)}
-      className="luxury-card rounded-2xl overflow-hidden cursor-pointer flex flex-col justify-between group focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C89D3C]"
+      className={`luxury-card rounded-2xl overflow-hidden cursor-pointer flex flex-col justify-between group focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C89D3C] ${
+        isPending ? 'ring-1 ring-amber-400/60' : ''
+      }`}
     >
       <div>
         <ListingMedia item={item} aspectClass="aspect-[4/3]" />
@@ -44,8 +47,12 @@ export function ListingCard({ item, onSelect, onKeyDown }: ListingCardProps) {
         <p className="text-[14px] sm:text-[15px] font-extrabold text-[#0D5560] tracking-tight tabular-nums truncate">
           {formatBirr(item.price)}
         </p>
-        <span className="text-[#9A7420] group-hover:text-[#072930] transition-colors shrink-0 inline-flex items-center gap-0.5 text-[11px] font-bold">
-          <span>ዝርዝር</span>
+        <span
+          className={`transition-colors shrink-0 inline-flex items-center gap-0.5 text-[11px] font-bold ${
+            isPending ? 'text-amber-700' : 'text-[#9A7420] group-hover:text-[#072930]'
+          }`}
+        >
+          <span>{isPending ? 'ይጠበቃል' : 'ዝርዝር'}</span>
           <ArrowUpLeft className="w-3.5 h-3.5 stroke-[2.2]" />
         </span>
       </div>

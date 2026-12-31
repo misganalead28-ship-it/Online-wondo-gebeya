@@ -35,7 +35,7 @@ export default defineConfig(() => {
               urlPattern: /\/api\/listings(\?.*)?$/i,
               handler: 'NetworkFirst',
               options: {
-                cacheName: 'public-listings-cache-v3',
+                cacheName: 'public-listings-cache-v4',
                 networkTimeoutSeconds: 4,
                 expiration: {
                   maxEntries: 5,

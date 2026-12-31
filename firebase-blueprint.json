@@ -11,7 +11,7 @@
         "price": { "type": "integer", "description": "Price in ETB (>= 1)." },
         "category": {
           "type": "string",
-          "enum": ["ቤት", "ተሽከርካሪ", "ያገለገሉ ዕቃዎች", "ሌሎች"]
+          "enum": ["ቤት/መሬት", "ተሽከርካሪ", "ያገለገሉ ዕቃዎች", "ሌሎች"]
         },
         "location": { "type": "string", "maxLength": 60 },
         "emoji": { "type": "string", "maxLength": 12 },
@@ -19,6 +19,7 @@
         "specs": { "type": "string", "maxLength": 140 },
         "description": { "type": "string", "maxLength": 1000 },
         "sellerCode": { "type": "string", "maxLength": 60 },
+        "approvalStatus": { "type": "string", "enum": ["pending", "approved", "sold"] },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": [
@@ -33,6 +34,7 @@
         "specs",
         "description",
         "sellerCode",
+        "approvalStatus",
         "createdAt"
       ]
     },
@@ -55,6 +57,7 @@
         "orderCode": { "type": "string", "minLength": 4, "maxLength": 32 },
         "buyerGuestId": { "type": "string", "minLength": 8, "maxLength": 64 },
         "itemId": { "type": "integer" },
+        "listingDocId": { "type": "string", "maxLength": 80 },
         "itemTitle": { "type": "string", "minLength": 1, "maxLength": 120 },
         "price": { "type": "integer" },
         "commission": { "type": "integer" },
@@ -69,6 +72,7 @@
         "orderCode",
         "buyerGuestId",
         "itemId",
+        "listingDocId",
         "itemTitle",
         "price",
         "commission",
@@ -89,7 +93,7 @@
         "buyerGuestId": { "type": "string", "minLength": 8, "maxLength": 64 },
         "category": {
           "type": "string",
-          "enum": ["ቤት", "ተሽከርካሪ", "ያገለገሉ ዕቃዎች", "ሌሎች"]
+          "enum": ["ቤት/መሬት", "ተሽከርካሪ", "ያገለገሉ ዕቃዎች", "ሌሎች"]
         },
         "description": { "type": "string", "minLength": 1, "maxLength": 240 },
         "budget": { "type": "integer" },

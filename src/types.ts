@@ -1,12 +1,14 @@
 export type Role = 'buyer' | 'seller' | 'agent';
 
-export type Category = 'ሁሉም' | 'ቤት' | 'ተሽከርካሪ' | 'ያገለገሉ ዕቃዎች' | 'ሌሎች';
+export type Category = 'ሁሉም' | 'ቤት/መሬት' | 'ተሽከርካሪ' | 'ያገለገሉ ዕቃዎች' | 'ሌሎች';
 
 export type ItemCategory = Exclude<Category, 'ሁሉም'>;
 
 export type BottomTab = 'market' | 'orders';
 
-export type AgentSubTab = 'deals' | 'wishes';
+export type AgentSubTab = 'listings' | 'deals' | 'wishes';
+
+export type ApprovalStatus = 'pending' | 'approved' | 'sold';
 
 export type OrderStatus = 'pending' | 'verified';
 
@@ -14,6 +16,7 @@ export type WishStatus = 'pending' | 'matched';
 
 export interface Listing {
   id: number;
+  docId?: string;
   title: string;
   price: number;
   category: ItemCategory;
@@ -24,11 +27,18 @@ export interface Listing {
   description: string;
   sellerCode: string;
   isUserPosted: boolean;
+  approvalStatus?: ApprovalStatus;
+}
+
+export interface BrokerListing extends Listing {
+  docId: string;
+  sellerPhone: string;
 }
 
 export interface Order {
   orderId: string;
   itemId: number;
+  listingDocId?: string;
   itemTitle: string;
   price: number;
   commission: number;

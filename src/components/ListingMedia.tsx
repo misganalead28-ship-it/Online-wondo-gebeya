@@ -1,4 +1,4 @@
-import { ShieldCheck } from 'lucide-react';
+import { Clock, ShieldCheck } from 'lucide-react';
 import { useState } from 'react';
 import { getListingImage } from '../data';
 import type { Listing } from '../types';
@@ -20,6 +20,7 @@ export function ListingMedia({
   const imageSrc = getListingImage(item.title);
   const [imgFailed, setImgFailed] = useState(false);
   const isDetail = aspectClass.includes('16/10');
+  const isPending = item.approvalStatus === 'pending';
 
   return (
     <div
@@ -59,12 +60,22 @@ export function ListingMedia({
       <div className="absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-[#F3D680]/55 to-transparent pointer-events-none" />
 
       {showVerifiedSeal && (
-        <span
-          title="በደላላ የተረጋገጠ"
-          className="w-6 h-6 rounded-full bg-[#082C30]/80 backdrop-blur-xs border border-[#F3D680]/75 text-[#F3D680] flex items-center justify-center shadow-sm absolute top-2.5 left-2.5 z-10"
-        >
-          <ShieldCheck className="w-3.5 h-3.5 stroke-[2]" />
-        </span>
+        isPending ? (
+          <span
+            title="በደላላ ማረጋገጫ ላይ"
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/95 text-[#072930] border border-amber-200/90 text-[9.5px] font-extrabold shadow-sm absolute top-2.5 left-2.5 z-10"
+          >
+            <Clock className="w-2.5 h-2.5 stroke-[2.4]" />
+            <span>በማረጋገጫ</span>
+          </span>
+        ) : (
+          <span
+            title="በደላላ የተረጋገጠ"
+            className="w-6 h-6 rounded-full bg-[#082C30]/80 backdrop-blur-xs border border-[#F3D680]/75 text-[#F3D680] flex items-center justify-center shadow-sm absolute top-2.5 left-2.5 z-10"
+          >
+            <ShieldCheck className="w-3.5 h-3.5 stroke-[2]" />
+          </span>
+        )
       )}
     </div>
   );

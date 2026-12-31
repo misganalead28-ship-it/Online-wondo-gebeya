@@ -23,7 +23,7 @@ const SLIDES: PromoSlide[] = [
     cta: 'ቤቶችን ይመልከቱ',
     image: '/src/assets/images/house_blue_emerald_1798621109163.jpg',
     imageAlt: 'ዘመናዊ መኖሪያ ቤት',
-    action: { type: 'category', category: 'ቤት' },
+    action: { type: 'category', category: 'ቤት/መሬት' },
   },
   {
     id: 'vehicles',

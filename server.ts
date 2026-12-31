@@ -27,9 +27,9 @@ import { optionalAuth, requireAuth, type AuthRequest } from './src/middleware/au
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const ALLOWED_CATEGORIES = new Set(['ቤት', 'ተሽከርካሪ', 'ያገለገሉ ዕቃዎች', 'ሌሎች']);
+const ALLOWED_CATEGORIES = new Set(['ቤት/መሬት', 'ተሽከርካሪ', 'ያገለገሉ ዕቃዎች', 'ሌሎች']);
 const CATEGORY_EMOJIS: Record<string, string> = {
-  ቤት: '🏠',
+  'ቤት/መሬት': '🏠',
   ተሽከርካሪ: '🚗',
   'ያገለገሉ ዕቃዎች': '🛋️',
   ሌሎች: '🏪',

@@ -1,5 +1,6 @@
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -13,7 +14,7 @@ import {
   type Timestamp,
 } from 'firebase/firestore';
 import { CATEGORY_EMOJIS, INITIAL_LISTINGS } from '../data';
-import type { BuyerWish, ItemCategory, Listing, Order } from '../types';
+import type { ApprovalStatus, BrokerListing, BuyerWish, ItemCategory, Listing, Order } from '../types';
 import { db, getGuestId, handleFirestoreError, OperationType } from './firebase';
 
 const LISTINGS_COLLECTION = 'listings';
@@ -28,6 +29,17 @@ const DEFAULT_BROKER_REPLY =
 function sanitizeText(value: unknown, maxLen: number): string {
   if (typeof value !== 'string') return '';
   return value.trim().slice(0, maxLen);
+}
+
+function normalizeCategory(raw: unknown): ItemCategory {
+  if (raw === 'ቤት' || raw === 'ቤት/መሬት') return 'ቤት/መሬት';
+  if (raw === 'ተሽከርካሪ' || raw === 'ያገለገሉ ዕቃዎች' || raw === 'ሌሎች') return raw;
+  return 'ሌሎች';
+}
+
+function normalizeApprovalStatus(raw: unknown): ApprovalStatus {
+  if (raw === 'pending' || raw === 'approved' || raw === 'sold') return raw;
+  return 'approved';
 }
 
 function makeCode(prefix: string): string {
@@ -165,6 +177,28 @@ export function isInvalidPasscodeError(error: unknown): boolean {
   return error instanceof Error && error.message === 'INVALID_PASSCODE';
 }
 
+export function isListingNotApprovedError(error: unknown): boolean {
+  return error instanceof Error && error.message === 'LISTING_NOT_APPROVED';
+}
+
+function mapDocToListing(docId: string, data: Record<string, unknown>, guestId: string): Listing {
+  return {
+    id: Number(data.numericId) || Date.now(),
+    docId,
+    title: String(data.title ?? ''),
+    price: Number(data.price) || 0,
+    category: normalizeCategory(data.category),
+    location: String(data.location ?? ''),
+    emoji: String(data.emoji ?? '📦'),
+    condition: String(data.condition ?? ''),
+    specs: String(data.specs ?? ''),
+    description: String(data.description ?? ''),
+    sellerCode: String(data.sellerCode ?? ''),
+    isUserPosted: Boolean(guestId && data.ownerGuestId === guestId),
+    approvalStatus: normalizeApprovalStatus(data.approvalStatus),
+  };
+}
+
 export async function fetchListings(): Promise<Listing[]> {
   const guestId = getGuestId();
   try {
@@ -174,27 +208,16 @@ export async function fetchListings(): Promise<Listing[]> {
       limit(100),
     );
     const snap = await getDocs(q);
-    const remoteListings: Listing[] = snap.docs.map((d) => {
-      const data = d.data();
-      return {
-        id: Number(data.numericId) || Date.now(),
-        title: String(data.title ?? ''),
-        price: Number(data.price) || 0,
-        category: data.category as ItemCategory,
-        location: String(data.location ?? ''),
-        emoji: String(data.emoji ?? '📦'),
-        condition: String(data.condition ?? ''),
-        specs: String(data.specs ?? ''),
-        description: String(data.description ?? ''),
-        sellerCode: String(data.sellerCode ?? ''),
-        isUserPosted: Boolean(guestId && data.ownerGuestId === guestId),
-      };
-    });
+    const remoteListings: Listing[] = snap.docs
+      .map((d) => mapDocToListing(d.id, d.data(), guestId))
+      .filter((item) => item.approvalStatus !== 'sold');
 
     // Keep the 8 bundled Blue Emerald showcase listings below user-posted items
     // so the market stays populated without auto-seeding writes on mount.
     const existingIds = new Set(remoteListings.map((item) => item.id));
-    const fallbackSamples = INITIAL_LISTINGS.filter((item) => !existingIds.has(item.id));
+    const fallbackSamples = INITIAL_LISTINGS.filter((item) => !existingIds.has(item.id)).map(
+      (item) => ({ ...item, approvalStatus: item.approvalStatus ?? 'approved' }),
+    );
     return [...remoteListings, ...fallbackSamples];
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, LISTINGS_COLLECTION);
@@ -236,13 +259,14 @@ export async function createListingInFirestore(input: {
       specs,
       description,
       sellerCode,
+      approvalStatus: 'pending',
       createdAt: serverTimestamp(),
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `${LISTINGS_COLLECTION}/${docId}`);
   }
 
-  // Store seller phone separately from public listing catalog
+  // Store seller phone separately from public listing catalog (accessible to broker)
   if (sellerPhone) {
     try {
       await setDoc(doc(db, LISTING_CONTACTS_COLLECTION, docId), {
@@ -251,13 +275,13 @@ export async function createListingInFirestore(input: {
         createdAt: serverTimestamp(),
       });
     } catch (error) {
-      // Log silently so listing creation remains usable if contact rule isn't published yet
       console.warn('Could not save private seller contact:', error);
     }
   }
 
   return {
     id: numericId,
+    docId,
     title,
     price,
     category: input.category,
@@ -268,7 +292,65 @@ export async function createListingInFirestore(input: {
     description,
     sellerCode,
     isUserPosted: true,
+    approvalStatus: 'pending',
   };
+}
+
+export async function approveListingInFirestore(docId: string): Promise<void> {
+  try {
+    await updateDoc(doc(db, LISTINGS_COLLECTION, docId), {
+      approvalStatus: 'approved',
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `${LISTINGS_COLLECTION}/${docId}`);
+  }
+}
+
+export async function markListingSoldInFirestore(
+  listingDocId: string | undefined,
+  itemId: number,
+): Promise<string | null> {
+  try {
+    if (listingDocId) {
+      await updateDoc(doc(db, LISTINGS_COLLECTION, listingDocId), {
+        approvalStatus: 'sold',
+      });
+      return listingDocId;
+    }
+    const q = query(
+      collection(db, LISTINGS_COLLECTION),
+      where('numericId', '==', itemId),
+      limit(1),
+    );
+    const snap = await getDocs(q);
+    if (snap.empty) {
+      return null;
+    }
+    const matchedDoc = snap.docs[0];
+    await updateDoc(doc(db, LISTINGS_COLLECTION, matchedDoc.id), {
+      approvalStatus: 'sold',
+    });
+    return matchedDoc.id;
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      OperationType.UPDATE,
+      listingDocId ? `${LISTINGS_COLLECTION}/${listingDocId}` : LISTINGS_COLLECTION,
+    );
+  }
+}
+
+export async function deleteListingInFirestore(docId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, LISTINGS_COLLECTION, docId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `${LISTINGS_COLLECTION}/${docId}`);
+  }
+  try {
+    await deleteDoc(doc(db, LISTING_CONTACTS_COLLECTION, docId));
+  } catch (error) {
+    console.warn('Could not clean up seller contact doc:', error);
+  }
 }
 
 export async function fetchBuyerOrders(): Promise<Order[]> {
@@ -292,6 +374,7 @@ export async function fetchBuyerOrders(): Promise<Order[]> {
         order: {
           orderId: String(data.orderCode ?? d.id),
           itemId: Number(data.itemId) || 0,
+          listingDocId: typeof data.listingDocId === 'string' && data.listingDocId ? data.listingDocId : undefined,
           itemTitle: String(data.itemTitle ?? ''),
           price: Number(data.price) || 0,
           commission: Number(data.commission) || 0,
@@ -317,6 +400,10 @@ export async function createOrderInFirestore(input: {
   buyerPhone: string;
   note: string;
 }): Promise<Order> {
+  if (input.kind === 'order' && input.item.approvalStatus === 'pending') {
+    throw new Error('LISTING_NOT_APPROVED');
+  }
+
   const guestId = getGuestId();
   const orderCode = makeCode(input.kind === 'inquiry' ? 'INQ' : 'ORD');
   const price = Math.max(1, Math.round(Number(input.item.price)));
@@ -326,12 +413,14 @@ export async function createOrderInFirestore(input: {
   const note = sanitizeText(input.note, 500) || 'በአካል ለማየት እና ለመደራደር ዝግጁ ነኝ';
   const itemTitle = sanitizeText(input.item.title, 120);
   const location = sanitizeText(input.item.location, 60);
+  const listingDocId = sanitizeText(input.item.docId ?? '', 80);
 
   try {
     await setDoc(doc(db, ORDERS_COLLECTION, orderCode), {
       orderCode,
       buyerGuestId: guestId,
       itemId: input.item.id,
+      listingDocId,
       itemTitle,
       price,
       commission,
@@ -345,6 +434,7 @@ export async function createOrderInFirestore(input: {
     return {
       orderId: orderCode,
       itemId: input.item.id,
+      listingDocId: listingDocId || undefined,
       itemTitle,
       price,
       commission,
@@ -380,7 +470,7 @@ export async function fetchBuyerWishes(): Promise<BuyerWish[]> {
         sortMs,
         wish: {
           wishId: String(data.wishCode ?? d.id),
-          category: data.category as ItemCategory,
+          category: normalizeCategory(data.category),
           description: String(data.description ?? ''),
           budget: Number(data.budget) || 0,
           note: String(data.note ?? ''),
@@ -521,11 +611,55 @@ export async function verifyBrokerPasscode(passcode: string): Promise<{ label: s
   }
 }
 
-export async function fetchBrokerQueue(): Promise<{ orders: Order[]; wishes: BuyerWish[] }> {
+export async function fetchBrokerListings(): Promise<BrokerListing[]> {
+  const guestId = getGuestId();
   try {
-    const [ordersSnap, wishesSnap] = await Promise.all([
+    const snap = await getDocs(
+      query(collection(db, LISTINGS_COLLECTION), orderBy('createdAt', 'desc'), limit(100)),
+    );
+    const activeListings = snap.docs
+      .map((d) => ({ docId: d.id, listing: mapDocToListing(d.id, d.data(), guestId) }))
+      .filter(({ listing }) => listing.approvalStatus !== 'sold');
+
+    const contactResults = await Promise.allSettled(
+      activeListings.map(({ docId }) => getDoc(doc(db, LISTING_CONTACTS_COLLECTION, docId))),
+    );
+
+    const enriched: BrokerListing[] = activeListings.map(({ docId, listing }, idx) => {
+      const contactRes = contactResults[idx];
+      let sellerPhone = '';
+      if (contactRes && contactRes.status === 'fulfilled' && contactRes.value.exists()) {
+        const contactData = contactRes.value.data();
+        sellerPhone = typeof contactData.sellerPhone === 'string' ? contactData.sellerPhone : '';
+      }
+      return {
+        ...listing,
+        docId,
+        sellerPhone,
+      };
+    });
+
+    // Show pending listings awaiting broker approval first
+    return enriched.sort((a, b) => {
+      const aPending = a.approvalStatus === 'pending' ? 0 : 1;
+      const bPending = b.approvalStatus === 'pending' ? 0 : 1;
+      return aPending - bPending;
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, LISTINGS_COLLECTION);
+  }
+}
+
+export async function fetchBrokerQueue(): Promise<{
+  orders: Order[];
+  wishes: BuyerWish[];
+  listings: BrokerListing[];
+}> {
+  try {
+    const [ordersSnap, wishesSnap, listingsList] = await Promise.all([
       getDocs(query(collection(db, ORDERS_COLLECTION), orderBy('createdAt', 'desc'), limit(100))),
       getDocs(query(collection(db, WISHES_COLLECTION), orderBy('createdAt', 'desc'), limit(100))),
+      fetchBrokerListings(),
     ]);
 
     const ordersList: Order[] = ordersSnap.docs.map((d) => {
@@ -533,6 +667,8 @@ export async function fetchBrokerQueue(): Promise<{ orders: Order[]; wishes: Buy
       return {
         orderId: String(data.orderCode ?? d.id),
         itemId: Number(data.itemId) || 0,
+        listingDocId:
+          typeof data.listingDocId === 'string' && data.listingDocId ? data.listingDocId : undefined,
         itemTitle: String(data.itemTitle ?? ''),
         price: Number(data.price) || 0,
         commission: Number(data.commission) || 0,
@@ -549,7 +685,7 @@ export async function fetchBrokerQueue(): Promise<{ orders: Order[]; wishes: Buy
       const data = d.data();
       return {
         wishId: String(data.wishCode ?? d.id),
-        category: data.category as ItemCategory,
+        category: normalizeCategory(data.category),
         description: String(data.description ?? ''),
         budget: Number(data.budget) || 0,
         note: String(data.note ?? ''),
@@ -561,7 +697,7 @@ export async function fetchBrokerQueue(): Promise<{ orders: Order[]; wishes: Buy
       };
     });
 
-    return { orders: ordersList, wishes: wishesList };
+    return { orders: ordersList, wishes: wishesList, listings: listingsList };
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, `${ORDERS_COLLECTION}/${WISHES_COLLECTION}`);
   }
