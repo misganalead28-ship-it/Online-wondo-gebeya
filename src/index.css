@@ -132,6 +132,37 @@ body {
   user-select: none;
 }
 
+/* Refined Brand Wordmark Typography */
+.aw-brand-title {
+  font-family: "Noto Serif Ethiopic", "Nyala", "Noto Sans Ethiopic", serif;
+  font-weight: 800;
+  letter-spacing: -0.005em;
+  line-height: 1.18;
+}
+
+.aw-brand-shadow {
+  filter: drop-shadow(0 1px 1.5px rgba(4, 24, 30, 0.45));
+}
+
+.aw-brand-gold {
+  background: linear-gradient(180deg, #FFF5C8 0%, #FAD66B 52%, #E3A92A 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: #F7D164;
+}
+
+.aw-brand-ivory {
+  color: #FAF6EC;
+}
+
+.aw-brand-subtitle {
+  font-family: "Plus Jakarta Sans", "Noto Sans Ethiopic", sans-serif;
+  font-weight: 600;
+  letter-spacing: 0.13em;
+  color: rgba(243, 214, 128, 0.92);
+}
+
 /* Luxury Blue Glass & Champagne Gold Design System */
 .luxury-header {
   background:

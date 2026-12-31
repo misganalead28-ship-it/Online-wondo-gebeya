@@ -665,13 +665,20 @@ export default function App() {
                   className="aw-logo-mark-img"
                 />
               </div>
-              <div className="min-w-0">
-                <h1 className="text-[14px] sm:text-[18px] font-extrabold text-[#FAF6EC] tracking-tight leading-tight truncate">
-                  ዴላ ኦንላይን ገበያ
+              <div className="min-w-0 flex flex-col justify-center">
+                <h1 className="aw-brand-title aw-brand-shadow text-[15.5px] sm:text-[20.5px] truncate whitespace-nowrap">
+                  <span className="aw-brand-gold">ዴላ</span>{' '}
+                  <span className="aw-brand-ivory font-bold">ኦንላይን ገበያ</span>
                 </h1>
-                <p className="text-[10px] sm:text-[11.5px] text-[#F3D680]/92 font-semibold tracking-[0.03em] truncate mt-0.5 leading-none">
-                  Dela Online Market
-                </p>
+                <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
+                  <span
+                    className="h-[1.5px] w-3.5 sm:w-5 rounded-full bg-gradient-to-r from-[#FCE380] to-[#C89D3C]/30 shrink-0"
+                    aria-hidden="true"
+                  />
+                  <p className="aw-brand-subtitle text-[9px] sm:text-[10.5px] truncate leading-none whitespace-nowrap">
+                    Dela Online Market
+                  </p>
+                </div>
               </div>
             </div>
 

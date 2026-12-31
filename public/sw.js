@@ -1,5 +1,5 @@
 /* ዴላ ኦንላይን ገበያ (Dela Online Market) — Service Worker (dev & fallback) */
-const CACHE_NAME = 'aleta-market-shell-v10';
+const CACHE_NAME = 'aleta-market-shell-v11';
 const APP_SHELL = [
   '/',
   '/manifest.json',
