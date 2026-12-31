@@ -1,5 +1,5 @@
-/* Aleta Wondo Online Market — Service Worker (dev & fallback) */
-const CACHE_NAME = 'aleta-market-shell-v4';
+/* ዴላ ኦንላይን ገበያ (Dela Online Market) — Service Worker (dev & fallback) */
+const CACHE_NAME = 'aleta-market-shell-v8';
 const APP_SHELL = [
   '/',
   '/manifest.json',

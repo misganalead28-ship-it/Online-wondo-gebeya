@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "አለታ ወንዶ ኦንላይን ማርኬት",
-  "short_name": "አለታ ማርኬት",
-  "description": "በደላላ የተረጋገጠ አስተማማኝ እና ማንነቱ ስውር የአለታ ወንዶ ኦንላይን ገበያ (Aleta Wondo Online Market).",
+  "name": "ዴላ ኦንላይን ገበያ",
+  "short_name": "ዴላ ገበያ",
+  "description": "በደላላ የተረጋገጠ አስተማማኝ እና ማንነቱ ስውር ዴላ ኦንላይን ገበያ (Dela Online Market)።",
   "lang": "am",
   "dir": "ltr",
   "start_url": "/",
@@ -10,7 +10,7 @@
   "display": "standalone",
   "orientation": "portrait-primary",
   "theme_color": "#093A44",
-  "background_color": "#DCEEF4",
+  "background_color": "#F3F7F1",
   "prefer_related_applications": false,
   "icons": [
     {

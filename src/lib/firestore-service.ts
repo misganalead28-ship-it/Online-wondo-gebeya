@@ -24,7 +24,7 @@ const WISHES_COLLECTION = 'buyer_wishes';
 const BROKERS_COLLECTION = 'brokers';
 
 const DEFAULT_BROKER_REPLY =
-  'የሚፈልጉት ዓይነት ዕቃ አለታ ወንዶ ውስጥ ተገኝቷል! በአካል ለማየት ደላላውን ያግኙ (0911-22-3344)።';
+  'የሚፈልጉት ዓይነት ዕቃ አለታ ወንዶ ውስጥ ተገኝቷል! በአካል ለማየት ደላላውን ያግኙ (0911959146/0915866263)።';
 
 function sanitizeText(value: unknown, maxLen: number): string {
   if (typeof value !== 'string') return '';

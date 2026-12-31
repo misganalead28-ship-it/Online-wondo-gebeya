@@ -658,19 +658,19 @@ export default function App() {
           <div className="flex items-center justify-between gap-2 sm:gap-3">
             {/* Brand Lockup */}
             <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
-              <div className="relative w-9 h-9 sm:w-11 sm:h-11 rounded-xl bg-[#F6F2E6] ring-1 ring-[#E5B94C]/55 shadow-[0_4px_14px_rgba(0,0,0,0.28)] overflow-hidden shrink-0">
+              <div className="relative w-9 h-9 sm:w-11 sm:h-11 rounded-xl bg-[#FBFAF6] ring-1 ring-[#E5B94C]/55 shadow-[0_4px_14px_rgba(0,0,0,0.28)] overflow-hidden shrink-0">
                 <img
-                  src="/assets/aistudio/Gemini_Generated_Image_51d8d5e916fff7a5_1f7d18f7.jpeg"
-                  alt="አለታ ወንዶ ኦንላይን ማርኬት ሎጎ"
+                  src="/assets/aistudio/Gemini_Generated_Image_8ae2bea3b36cf79a_c7e83c00.jpeg"
+                  alt="ዴላ ኦንላይን ገበያ ሎጎ"
                   className="aw-logo-mark-img"
                 />
               </div>
               <div className="min-w-0">
                 <h1 className="text-[14px] sm:text-[18px] font-extrabold text-[#FAF6EC] tracking-tight leading-tight truncate">
-                  አለታ ወንዶ ኦንላይን ማርኬት
+                  ዴላ ኦንላይን ገበያ
                 </h1>
                 <p className="text-[10px] sm:text-[11.5px] text-[#F3D680]/92 font-semibold tracking-[0.03em] truncate mt-0.5 leading-none">
-                  Aleta Wondo Online Market
+                  Dela Online Market
                 </p>
               </div>
             </div>
@@ -1090,7 +1090,7 @@ export default function App() {
                                   <p className="text-birr-forest font-extrabold">
                                     ✓{' '}
                                     {w.agentReply ||
-                                      'ደላላው ተመሳሳይ አቅራቢ አግኝቷል! በስልክ ቁጥር 0911-22-3344 ይገናኙ።'}
+                                      'ደላላው ተመሳሳይ አቅራቢ አግኝቷል! በስልክ ቁጥር 0911959146/0915866263 ይገናኙ።'}
                                   </p>
                                 ) : (
                                   <p className="text-amber-900 font-semibold">
@@ -1162,7 +1162,7 @@ export default function App() {
                                   }`}
                                 >
                                   {isVerified
-                                    ? '✓ ደላላው ከሻጩ ጋር ተነጋግሯል፤ የመገናኛ ቀጠሮ ተይዟል (ስልክ፡ 0911-22-3344)።'
+                                    ? '✓ ደላላው ከሻጩ ጋር ተነጋግሯል፤ የመገናኛ ቀጠሮ ተይዟል (ስልክ፡ 0911959146/0915866263)።'
                                     : '⏳ ደላላው የንብረቱን ትክክለኛነት እያረጋገጠ ነው። ማንነትዎ ስውር ነው።'}
                                 </p>
                               </div>
