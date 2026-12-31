@@ -21,7 +21,7 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundaryS
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-dvh flex items-center justify-center p-5 bg-[#F3F7F1] text-[#072930]">
+        <div className="min-h-dvh flex items-center justify-center p-5 bg-[#E2ECE0] text-[#072930]">
           <div className="w-full max-w-sm rounded-3xl bg-white/90 border border-[#C89D3C]/45 shadow-xl p-6 text-center space-y-3">
             <h1 className="text-lg font-extrabold">ዴላ ኦንላይን ገበያ</h1>
             <p className="text-sm text-[#072930]/80 leading-relaxed">

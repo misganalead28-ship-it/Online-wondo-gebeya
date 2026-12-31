@@ -43,7 +43,7 @@ export function ListingCard({ item, onSelect, onKeyDown }: ListingCardProps) {
         </div>
       </div>
 
-      <div className="px-3 pb-2.5 pt-2 border-t border-[#0E7490]/18 flex items-center justify-between gap-2">
+      <div className="px-3 pb-2.5 pt-2 bg-[#F6FAF5] border-t border-[#0D5546]/12 flex items-center justify-between gap-2">
         <p className="text-[14px] sm:text-[15px] font-extrabold text-[#0D5560] tracking-tight tabular-nums truncate">
           {formatBirr(item.price)}
         </p>

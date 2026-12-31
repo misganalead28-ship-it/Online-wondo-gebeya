@@ -658,7 +658,7 @@ export default function App() {
           <div className="flex items-center justify-between gap-2 sm:gap-3">
             {/* Brand Lockup */}
             <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
-              <div className="relative w-9 h-9 sm:w-11 sm:h-11 rounded-xl bg-[#FBFAF6] ring-1 ring-[#E5B94C]/55 shadow-[0_4px_14px_rgba(0,0,0,0.28)] overflow-hidden shrink-0">
+              <div className="relative w-9 h-9 sm:w-11 sm:h-11 rounded-xl bg-gradient-to-b from-[#FCE380] via-[#F2C94C] to-[#E3AC28] ring-1 ring-[#FFF2B8]/70 shadow-[0_4px_14px_rgba(0,0,0,0.3)] overflow-hidden shrink-0">
                 <img
                   src="/assets/aistudio/Gemini_Generated_Image_8ae2bea3b36cf79a_c7e83c00.jpeg"
                   alt="ዴላ ኦንላይን ገበያ ሎጎ"
